@@ -1,3 +1,0 @@
-cd /usr/home/cosmocoffee/public_html/cosmocoffee_info
-/usr/local/bin/php arxiv_cron.php
-# /usr/local/bin/php test_insert.php

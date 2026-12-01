@@ -1,0 +1,20 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Forums' %}
+{% block content %}
+<h1>Forums</h1>
+{% macro row(f) %}
+<tr>
+  <td><a class="forum-name" href="/forum/{{ f.id }}" {% if not f.in_nav %}rel="nofollow"{% endif %}>{{ f.name }}</a><div class="small forum-desc">{{ f.description_html|raw }}</div></td>
+  <td class="num">{{ f.topic_count }}</td><td class="num">{{ f.post_count }}</td>
+  <td class="small">{% if f.last_topic %}<a href="/topic/{{ f.last_topic }}">{{ f.last_title|slice(0, 60) }}</a><br>{{ f.last_author }}, {{ f.last_time|ago }}{% endif %}</td>
+</tr>
+{% endmacro %}
+<table class="table forums">
+<thead><tr><th>Forum</th><th>Topics</th><th>Posts</th><th>Last post</th></tr></thead>
+<tbody>{% for f in main %}{{ _self.row(f) }}{% endfor %}</tbody>
+</table>
+{% if archive %}
+<h2>Archive (read only)</h2>
+<table class="table forums"><tbody>{% for f in archive %}{{ _self.row(f) }}{% endfor %}</tbody></table>
+{% endif %}
+{% endblock %}

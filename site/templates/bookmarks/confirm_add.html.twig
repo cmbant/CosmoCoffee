@@ -1,0 +1,16 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Add bookmark' %}
+{% block content %}
+<div class="narrow">
+<h1>{{ title }}</h1>
+{% if tag %}
+<form method="post" action="/bookmarks/add" class="stack-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ tag }}">
+  <p>Bookmark arXiv paper <b>{{ tag }}</b>?</p>
+  <button type="submit">Add bookmark</button>
+</form>
+{% else %}
+<p class="error">“{{ raw }}” is not an arXiv identifier.</p>
+{% endif %}
+</div>
+{% endblock %}

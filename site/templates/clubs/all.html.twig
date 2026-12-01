@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+{% set title = 'All journal clubs' %}
+{% block content %}
+<h1>{{ title }}</h1>
+<table class="table">
+<thead><tr><th>Club</th><th>Short name</th><th>Members</th><th>Description</th></tr></thead>
+<tbody>
+{% for c in clubs %}
+<tr><td><a href="/club/{{ c.id }}" rel="nofollow">{{ c.name }}</a>{% if c.member %} ✓{% endif %}</td><td>{{ c.shortname }}</td><td>{{ c.n }}</td><td class="small">{{ c.description|slice(0, 200) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

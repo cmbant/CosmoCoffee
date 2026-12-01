@@ -1,0 +1,58 @@
+# CosmoCoffee new site (docroot = site/public). Everything not a real file goes to index.php.
+Options -Indexes +FollowSymLinks
+DirectoryIndex index.php
+
+# Block dotfiles and dot-directories, but keep .well-known public.
+RedirectMatch 404 (^|/)\.(?!well-known(?:/|$))
+
+# Block backup, dump, key, config and other sensitive files if any ever end up in the docroot.
+<FilesMatch "(?i)\.(log|bak|bak[0-9]+|backup|old|orig|save|swp|swo|sql|sqlite|sqlite3|db|db-wal|db-shm|dump|cnf|conf|ini|env|inc|key|pem|crt|p12|pfx|lock|yml|yaml|md|dist|sh|py|tsv)$">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 (^|/)(vendor|node_modules|var|backups|src|templates|migrations|bin|tests)(/|$)
+
+<IfModule mod_rewrite.c>
+    RewriteEngine on
+
+    # Force HTTPS and non-www in one step (production only; skipped on the dev vhost).
+    <IfDefine !COSMO_DEV>
+        RewriteCond %{HTTPS} off [OR]
+        RewriteCond %{HTTP_HOST} ^www\. [NC]
+        RewriteCond %{HTTP_HOST} ^(?:www\.)?(.+)$ [NC]
+        RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]
+    </IfDefine>
+
+    # Referrer spam
+    RewriteCond %{HTTP_REFERER} google.*testing [NC]
+    RewriteRule .* - [F]
+
+    # Front controller
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    <FilesMatch "\.(css|js|ico|png|svg|woff2?)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+</IfModule>
+
+# Bad bots (kept from the legacy site)
+<IfModule mod_setenvif.c>
+    SetEnvIfNoCase User-Agent "AspiegelBot" bad_bot
+    SetEnvIfNoCase User-Agent "SemrushBot" bad_bot
+    SetEnvIfNoCase User-Agent "AhrefsBot" bad_bot
+    SetEnvIfNoCase User-Agent "NT.*61\.0\.3163\.100" bad_bot
+</IfModule>
+
+# Alibaba Cloud ranges (https://networksdb.io/ip-addresses-of/alibaba-cloud-llc), kept from the legacy site.
+<RequireAll>
+    Require all granted
+    Require not env bad_bot
+    Require not ip 47.52.0.0/16 47.56.0.0/15 47.74.0.0/15 47.76.0.0/14 47.80.0.0/13 47.88.0.0/14
+    Require not ip 47.235.0.0/16 47.236.0.0/14 47.240.0.0/14 47.244.0.0/15 47.246.0.0/16
+    Require not ip 47.238.0.0/15 47.242.0.0/16 47.243.0.0/16 47.250.0.0/15 47.252.0.0/15 47.254.0.0/16 47.86.0.0/16
+    Require not ip 72.254.0.0/16 139.95.0.0/16 147.139.0.0/16 155.102.0.0/16 163.181.0.0/16
+    Require not ip 61.200.84.0/24 111.108.151.176/28
+</RequireAll>

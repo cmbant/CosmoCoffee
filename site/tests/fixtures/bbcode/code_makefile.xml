@@ -1,0 +1,9 @@
+<r>check your Makefile, if you can not find a line like below, then add it in:
+<CODE><s>[code]</s><i>
+</i>%.o: %.f90
+	$(F90C) $(F90FLAGS) -c $*.f90
+<e>[/code]</e></CODE>
+
+hope it helps :)<br/>
+<br/>
+This problem states compiler could not find object files, so you need generate them or link them.</r>

@@ -1,0 +1,80 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = own ? 'Your bookmarks' : owner.username ~ "'s bookmarks" %}
+{% block content %}
+<h1>{{ title }} <small>{{ total }}</small></h1>
+{% if own %}
+<form method="post" action="/bookmarks/add" class="inline-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label>Bookmark arXiv paper <input type="text" name="tag" size="18" maxlength="60" placeholder="e.g. 2607.19471" required></label>
+  <button type="submit">Add</button>
+</form>
+{% endif %}
+<nav class="subnav">
+  <a href="/bookmarks/all" rel="nofollow">Everyone's bookmarks</a>
+  {% for c in my_clubs %}<a href="/club/{{ c.id }}" rel="nofollow">{{ c.name }}</a>{% endfor %}
+  <a href="/clubs" rel="nofollow">Manage clubs</a>
+</nav>
+{% if tags or own %}
+<p class="tags-filter">Tags:
+  <a href="{{ list_path }}{{ sort == 'added' ? '?sort=added' : '' }}" rel="nofollow" {% if tag_filter == '' %}class="current"{% endif %}>All</a>
+  <a href="{{ page_url(list_path, 1, {'tag': 'none', 'sort': sort == 'added' ? 'added' : ''}) }}" rel="nofollow" {% if tag_filter == 'none' %}class="current"{% endif %}>Untagged</a>
+  {% for t in tags %}<a href="{{ page_url(list_path, 1, {'tag': t.id, 'sort': sort == 'added' ? 'added' : ''}) }}" rel="nofollow" {% if tag_filter == t.id ~ '' %}class="current"{% endif %}>{{ t.tag }}</a>{% endfor %}
+  {% if own %}<a href="/bookmarks/tags" rel="nofollow" class="small">edit tags</a>{% endif %}
+</p>
+{% endif %}
+<p class="small">Sort: {% if sort == 'added' %}<a href="{{ page_url(list_path, 1, {'tag': tag_filter}) }}" rel="nofollow">by paper date</a> · <b>by date bookmarked</b>{% else %}<b>by paper date</b> · <a href="{{ page_url(list_path, 1, {'tag': tag_filter, 'sort': 'added'}) }}" rel="nofollow">by date bookmarked</a>{% endif %}
+{% if own %} · Export: <a href="/bookmarks/export?fields=pdf{{ tag_filter ? '&tag=' ~ tag_filter : '' }}" rel="nofollow">PDF links</a>, <a href="/bookmarks/export?fields=arxiv{{ tag_filter ? '&tag=' ~ tag_filter : '' }}" rel="nofollow">IDs</a>, <a href="/bookmarks/export?fields=arxiv,date,pdf,tags,note{{ tag_filter ? '&tag=' ~ tag_filter : '' }}" rel="nofollow">all</a>{% endif %}</p>
+
+{% set ret = page_url(list_path, page, params) %}
+{% for b in items %}
+<article class="bookmark" id="{{ b.arxiv_tag }}">
+  <div class="paper-meta">
+    <span class="date">{{ b.paper_date }}</span>
+    <a class="tag" href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a>
+    <a href="https://arxiv.org/pdf/{{ b.arxiv_tag }}">PDF</a>
+    <a href="/bibtex?arxiv={{ b.arxiv_tag }}" rel="nofollow">BibTeX</a>
+    <a href="/discuss/{{ b.arxiv_tag }}" rel="nofollow">Discuss</a>
+    {% if b.club_id and b.club_name %}<span class="club-label">Shared with {{ b.club_short ?: b.club_name }}</span>{% endif %}
+  </div>
+  <div class="paper-title math-ok">{{ b.title ?: '(title not available)' }}</div>
+  <div class="authors">{{ b.authors }}</div>
+  {% if b.tags %}<div class="btags">{% for t in b.tags %}<span class="btag">{{ t.tag }}</span>{% endfor %}</div>{% endif %}
+  {% if b.note %}<div class="bnote">Note: {{ b.note }}</div>{% endif %}
+  {% if own %}
+  <details class="bm-edit">
+    <summary>Edit note, tags, club</summary>
+    <form method="post" action="/bookmarks/{{ b.id }}" class="stack-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}">
+      <label>Note <input type="text" name="note" value="{{ b.note }}" maxlength="255"></label>
+      {% if tags %}
+      <fieldset><legend>Tags</legend>
+        {% set mine = b.tags|map(t => t.id) %}
+        {% for t in tags %}
+          {% if t.id in mine %}<label class="check"><input type="checkbox" name="remove_tags[]" value="{{ t.id }}"> remove <b>{{ t.tag }}</b></label>
+          {% else %}<label class="check"><input type="checkbox" name="add_tags[]" value="{{ t.id }}"> {{ t.tag }}</label>{% endif %}
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      <label>New tag <input type="text" name="new_tag" maxlength="30"></label>
+      <button type="submit">Save</button>
+    </form>
+    {% if my_clubs %}
+    <form method="post" action="/bookmarks/{{ b.id }}/club" class="inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}">
+      <label>Share with club <select name="club_id"><option value="0">(none)</option>{% for c in my_clubs %}<option value="{{ c.id }}" {% if c.id == b.club_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
+      <button type="submit">Set</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/bookmarks/delete" class="inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.arxiv_tag }}"><input type="hidden" name="return" value="{{ ret }}">
+      <button type="submit" class="danger">Remove bookmark</button>
+    </form>
+  </details>
+  {% endif %}
+</article>
+{% else %}
+<p>No bookmarks{{ tag_filter ? ' with this tag' : '' }}.</p>
+{% endfor %}
+{{ m.pager(list_path, page, pages, params) }}
+{% endblock %}

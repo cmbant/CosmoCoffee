@@ -1,0 +1,25 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = forum.name %}
+{% block content %}
+<h1>{{ forum.name }}</h1>
+{% if forum.description_html %}<div class="forum-desc">{{ forum.description_html|raw }}</div>{% endif %}
+<div class="actions">
+  {% if can_post %}<a class="button" href="/forum/{{ forum.id }}/new" rel="nofollow">New topic</a>{% endif %}
+</div>
+<table class="table topics">
+<thead><tr><th>Topic</th><th class="num">Replies</th><th>Last post</th></tr></thead>
+<tbody>
+{% for t in topics %}
+<tr>
+  <td>{% if t.sticky %}<span class="badge">sticky</span> {% endif %}{% if t.locked %}<span class="badge">locked</span> {% endif %}<a href="/topic/{{ t.id }}">{{ t.title }}</a><div class="small">{{ t.author_name }}, {{ t.created|date_utc('j M Y') }}</div></td>
+  <td class="num">{{ t.reply_count }}</td>
+  <td class="small">{{ t.last_poster_name }}<br>{{ t.last_post_time|date_utc('j M Y H:i') }}</td>
+</tr>
+{% else %}
+<tr><td colspan="3">No topics yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{{ m.pager('/forum/' ~ forum.id, page, pages, {}) }}
+{% endblock %}

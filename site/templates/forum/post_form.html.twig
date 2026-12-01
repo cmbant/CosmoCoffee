@@ -1,0 +1,50 @@
+{% extends 'base.html.twig' %}
+{% set title = mode == 'new' ? 'New topic in ' ~ forum.name : (mode == 'reply' ? 'Reply: ' ~ topic.title : 'Edit post') %}
+{% block content %}
+<p class="crumbs"><a href="/forum/{{ forum.id }}">{{ forum.name }}</a>{% if topic %} › <a href="/topic/{{ topic.id }}">{{ topic.title }}</a>{% endif %}</p>
+<h1>{{ title }}</h1>
+{% if errors %}<ul class="error">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if preview %}<section class="preview-box"><h2>Preview</h2><div class="post-body math-ok">{{ preview|raw }}</div></section>{% endif %}
+<form method="post" action="{{ action }}" class="stack-form wide post-form" id="post-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if is_first or mode == 'edit' %}
+  <label>Subject <input type="text" name="subject" value="{{ subject }}" maxlength="200" {% if is_first %}required{% endif %}></label>
+  {% endif %}
+  <div class="toolbar" role="toolbar" aria-label="Formatting">
+    <button type="button" data-tag="b"><b>B</b></button>
+    <button type="button" data-tag="i"><i>I</i></button>
+    <button type="button" data-tag="u"><u>U</u></button>
+    <button type="button" data-tag="quote">Quote</button>
+    <button type="button" data-tag="code">Code</button>
+    <button type="button" data-tag="url">Link</button>
+    <button type="button" data-tag="img">Image</button>
+    <button type="button" data-tag="list">List</button>
+    <button type="button" data-tag="math">$x$</button>
+  </div>
+  <label>Message <textarea name="body" rows="14" id="post-body" required>{{ body }}</textarea></label>
+  <p class="small">BBCode, with maths as <code>$...$</code> or <code>\[...\]</code>. <a href="/help" target="_blank">Formatting help</a>.</p>
+  <div id="live-preview" class="post-body math-ok live-preview" hidden></div>
+  <fieldset class="attachments-box">
+    <legend>Attachments (up to {{ max_attachments }}: images, PDF, text, zip). Large images are scaled down to 2000 pixels; other files max 4 MB. You can also drag files onto the message box or paste a screenshot into it.</legend>
+    <ul id="attachment-list">
+      {% for a in attachments %}
+        <li data-id="{{ a.id }}"><input type="hidden" name="attachments[]" value="{{ a.id }}">{{ a.real_filename }} ({{ a.filesize|filesize }})
+          <button type="button" class="small-btn" data-insert="{{ a.id }}" data-name="{{ a.real_filename }}">Insert in message</button>
+          <button type="button" class="small-btn" data-remove>Remove</button></li>
+      {% endfor %}
+    </ul>
+    <input type="file" id="attachment-file" data-upload="/attachments" data-max="{{ max_attachments }}">
+    <span id="upload-status" class="small"></span>
+  </fieldset>
+  {% if mode == 'reply' %}<label class="check"><input type="checkbox" name="watch" value="1" checked> Email me when someone replies</label>{% endif %}
+  <div class="row">
+    <button type="submit" name="preview" value="1" class="secondary">Preview</button>
+    <button type="submit">{{ mode == 'edit' ? 'Save' : 'Submit' }}</button>
+  </div>
+</form>
+{% if recent %}
+<section class="recent-posts"><h2>Recent posts in this topic</h2>
+{% for p in recent %}<article class="post small-post"><header class="post-head"><span class="author">{{ p.author_name }}</span> <span class="post-date">{{ p.created|date_utc('j M Y') }}</span></header><div class="post-body math-ok">{{ p.body_html|raw }}</div></article>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

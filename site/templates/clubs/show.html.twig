@@ -1,0 +1,48 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = club.name %}
+{% block content %}
+<h1>{{ club.name }}</h1>
+{% if club.description %}<p>{{ club.description }}</p>{% endif %}
+<p class="small">Managers: {% for u in members|filter(u => u.manager) %}<a href="/user/{{ u.id }}" rel="nofollow">{{ u.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}<br>
+Members: {% for u in members|filter(u => not u.manager) %}<a href="/user/{{ u.id }}" rel="nofollow">{{ u.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{% if is_manager and emails %}<br><a href="mailto:{{ emails }}?subject={{ club.name|url_encode }}">Email members</a>{% endif %}</p>
+<nav class="subnav">
+  <a href="{{ page_url('/club/' ~ club.id, 1, {'sort': sort == 'added' ? 'added' : ''}) }}" rel="nofollow" {% if status == 0 %}class="current"{% endif %}>Current papers</a>
+  <a href="{{ page_url('/club/' ~ club.id, 1, {'status': 1, 'sort': sort == 'added' ? 'added' : ''}) }}" rel="nofollow" {% if status == 1 %}class="current"{% endif %}>Old papers</a>
+  <a href="{{ page_url('/club/' ~ club.id, 1, {'status': 2, 'sort': sort == 'added' ? 'added' : ''}) }}" rel="nofollow" {% if status == 2 %}class="current"{% endif %}>Ignored</a>
+  <span class="nav-spacer"></span>
+  {% if sort == 'added' %}<a href="{{ page_url('/club/' ~ club.id, 1, {'status': status ?: ''}) }}" rel="nofollow">Sort by paper date</a>{% else %}<a href="{{ page_url('/club/' ~ club.id, 1, {'status': status ?: '', 'sort': 'added'}) }}" rel="nofollow">Sort by bookmark date</a>{% endif %}
+  {% if is_member %}<a href="/bookmarks/export?club={{ club.id }}&amp;status={{ status }}&amp;fields=pdf" rel="nofollow">Export PDFs</a>{% endif %}
+</nav>
+{% set ret = page_url('/club/' ~ club.id, page, params) %}
+{% for b in items %}
+<article class="bookmark" id="{{ b.arxiv_tag }}">
+  <div class="paper-meta">
+    <span class="date">{{ b.paper_date }}</span>
+    <a class="tag" href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a>
+    <a href="https://arxiv.org/pdf/{{ b.arxiv_tag }}">PDF</a>
+    <a href="/discuss/{{ b.arxiv_tag }}" rel="nofollow">Discuss</a>
+    {% if is_manager %}
+      {% for s, label in {0: 'Make current', 1: 'Mark old', 2: 'Ignore'} %}
+        {% if s != status %}
+        <form method="post" action="/club/{{ club.id }}/status" class="inline status-form">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.arxiv_tag }}"><input type="hidden" name="status" value="{{ s }}"><input type="hidden" name="return" value="{{ ret }}">
+          <button type="submit" class="small-btn">{{ label }}</button>
+        </form>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  </div>
+  <div class="paper-title math-ok">{{ b.title }}</div>
+  <div class="authors">{{ b.authors }}</div>
+  <div class="who small">Bookmarked by:
+    {% for w in b.who %}{{ w.username }}{% if w.note %} <span class="bnote">[{{ w.note }}]</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+    {% if b.bookdate %}({{ b.bookdate|date_utc('Y-m-d') }}){% endif %}
+  </div>
+</article>
+{% else %}
+<p>No papers here. Members share papers from their <a href="/bookmarks" rel="nofollow">bookmarks</a> (“Edit note, tags, club”).</p>
+{% endfor %}
+{{ m.pager('/club/' ~ club.id, page, pages, params) }}
+{% endblock %}

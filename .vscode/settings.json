@@ -1,0 +1,8 @@
+{
+    "files.eol": "\n",
+    // Disable automatic formatting in this workspace by default.
+    "editor.formatOnSave": false,
+    "editor.formatOnPaste": false,
+    "editor.formatOnType": false,
+    "html.format.enable": false
+}

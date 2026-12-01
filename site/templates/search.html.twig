@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = 'Search posts' %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="get" action="/search" class="inline-form">
+  <input type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search forum posts" autofocus>
+  {% if author %}<input type="hidden" name="author" value="{{ author }}">{% endif %}
+  <label class="check"><input type="checkbox" name="sort" value="date" {% if sort == 'date' %}checked{% endif %}> newest first</label>
+  <button type="submit">Search</button>
+  <a href="/arxiv/search" rel="nofollow">Search arXiv listings instead</a>
+</form>
+{% if author_name %}<p>Posts by <b>{{ author_name }}</b> <a href="/search{{ q ? '?q=' ~ q|url_encode : '' }}" rel="nofollow">(any author)</a></p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if q or author %}<p class="small">{{ total }} result{{ total == 1 ? '' : 's' }}</p>{% endif %}
+{% for p in results %}
+<article class="search-hit">
+  <h3><a href="/post/{{ p.id }}">{{ p.title }}</a></h3>
+  <p class="small">{{ p.author_name }}, {{ p.created|date_utc('j M Y') }}</p>
+  <p>{{ p.snippet_html|raw }}</p>
+</article>
+{% endfor %}
+{{ m.pager('/search', page, pages, params) }}
+{% endblock %}

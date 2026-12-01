@@ -1,0 +1,20 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Register' %}
+{% block content %}
+<div class="narrow">
+<h1>Register</h1>
+{% if errors is defined %}<ul class="error">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<div class="terms box">{{ terms|raw }}</div>
+<form method="post" action="/register" class="stack-form">
+  <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
+  <input type="hidden" name="ts" value="{{ form_ts }}">
+  <label>Full name (also your username) <input type="text" name="username" value="{{ form.username|default('') }}" maxlength="40" required autocomplete="name"></label>
+  <label>Email (institutional addresses are activated automatically) <input type="email" name="email" value="{{ form.email|default('') }}" maxlength="100" required autocomplete="email"></label>
+  <label>Password (at least 8 characters) <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+  <label>Confirm password <input type="password" name="password_confirm" minlength="8" required autocomplete="new-password"></label>
+  <label class="hp" aria-hidden="true">Leave empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+  <label class="check"><input type="checkbox" name="accept_terms" value="1" required> I agree to the terms of use above</label>
+  <button type="submit">Register</button>
+</form>
+</div>
+{% endblock %}

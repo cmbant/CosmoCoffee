@@ -1,0 +1,32 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Users' %}
+{% block content %}
+<h1>Users</h1>
+<form method="get" action="/admin/users" class="inline-form">
+  <input type="search" name="q" value="{{ q }}" placeholder="name or email">
+  <select name="status"><option value="">any status</option>{% for s in ['active','inactive','banned'] %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  <button type="submit">Find</button>
+</form>
+<table class="table">
+<thead><tr><th>User</th><th>Email</th><th>Status</th><th>Role</th><th>Registered</th><th>Last visit</th><th>Posts</th><th>Actions</th></tr></thead>
+<tbody>
+{% for u in users %}
+<tr>
+  <td><a href="/user/{{ u.id }}">{{ u.username }}</a></td><td class="small">{{ u.email }}</td>
+  <td>{{ u.status }}{% if u.status == 'inactive' %} <span class="small">({{ {1: 'email not confirmed', 2: 'email changed', 3: 'awaiting approval', 4: 'reminder'}[u.inactive_reason]|default(u.inactive_reason) }})</span>{% endif %}</td>
+  <td>{{ u.role }}</td><td class="small">{{ u.registered|date_utc('Y-m-d') }}</td><td class="small">{{ u.last_visit ? u.last_visit|date_utc('Y-m-d') : '' }}</td><td>{{ u.post_count }}</td>
+  <td>
+    <form method="post" action="/admin/users/{{ u.id }}" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="status" value="{{ status }}">
+      {% if u.status != 'active' %}<button name="action" value="activate" class="small-btn">Activate</button>{% endif %}
+      {% if u.status == 'active' %}<button name="action" value="deactivate" class="small-btn">Deactivate</button>{% endif %}
+      {% if u.status != 'banned' %}<button name="action" value="ban" class="small-btn danger">Ban</button>{% endif %}
+      {% if u.status == 'inactive' and u.post_count == 0 %}<button name="action" value="delete" class="small-btn danger">Delete</button>{% endif %}
+      <select name="role">{% for r in ['user','moderator','admin'] %}<option {% if r == u.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select><button name="action" value="role" class="small-btn">Set role</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

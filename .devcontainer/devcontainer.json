@@ -1,0 +1,49 @@
+{
+  "name": "CosmoCoffee",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/CosmoCoffee",
+  "remoteUser": "vscode",
+  "initializeCommand": "docker compose -p cosmocoffee-devcontainer -f .devcontainer/docker-compose.yml down --remove-orphans",
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [8080, 8081],
+  "portsAttributes": {
+    "8080": { "label": "Legacy phpBB site", "onAutoForward": "notify" },
+    "8081": { "label": "New site (site/public)", "onAutoForward": "notify" }
+  },
+  "features": {
+    // php:*-apache has no Node; Debian trixie's nodejs package lacks npm, so the
+    // Claude Code feature's auto-install fails. Supply Node 22 (Claude Code's minimum).
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" },
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
+  },
+  "overrideFeatureInstallOrder": [
+    "ghcr.io/devcontainers/features/node",
+    "ghcr.io/anthropics/devcontainer-features/claude-code"
+  ],
+  "mounts": [
+    "source=cosmocoffee-codex,target=/home/vscode/.codex,type=volume",
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.codex/auth.json,target=/home/vscode/.codex/auth.json,type=bind,consistency=cached",
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.claude,target=/home/vscode/.claude,type=bind,consistency=cached",
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.claude.json,target=/home/vscode/.claude.json,type=bind,consistency=cached",
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.gitconfig,target=/tmp/host-gitconfig,type=bind,consistency=cached,readonly"
+  ],
+  "postCreateCommand": "bash .devcontainer/scripts/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "openai.chatgpt",
+        "bmewburn.vscode-intelephense-client",
+        "xdebug.php-debug",
+        "html-validate.vscode-html-validate",
+        "ms-azuretools.vscode-docker",
+        "qwtel.sqlite-viewer"
+      ],
+      "settings": {
+        "files.eol": "\n",
+        "php.validate.executablePath": "/usr/local/bin/php"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if not me %}
+  <div class="callout">
+    <p><strong>Log in</strong> to use your own arXiv categories and keywords (set in your profile), bookmark papers, and set up or join journal clubs.</p>
+    <p class="callout-actions"><a class="button" href="/login?redirect={{ path|url_encode }}" rel="nofollow">Log in</a> <a class="button secondary" href="/register" rel="nofollow">Register</a></p>
+  </div>
+{% endif %}
+<nav class="date-nav">
+  {% if me and days <= 1 and month == '' %}<a rel="nofollow" href="/arxiv/{{ date }}?days=7">Week to {{ date|date('j M') }}</a>{% endif %}
+  {% for d in nav_dates %}
+    <a rel="nofollow" href="/arxiv/{{ d }}" {% if d == date and days <= 1 %}class="current"{% endif %}>{{ d|date('D j M') }}</a>
+  {% endfor %}
+  {% if is_latest %}
+    <span class="nav-spacer"></span>
+    {% for c in cats %}<a href="https://arxiv.org/list/{{ c }}/new">{{ c }}</a>{% endfor %}
+  {% endif %}
+</nav>
+<p class="small">{{ new|length }} new, {{ replacements|length }} replacements matching:
+  <span class="keywords">{{ keywords|join(', ') }}</span>{% if me %} · <a href="/account#arxiv" rel="nofollow">change</a> · <a href="/arxiv/search" rel="nofollow">search arXiv listings</a>{% endif %}</p>
+
+{% set ret = canonical %}
+{% for item in new %}
+  {{ m.paper(item, me, csrf, bookmarked, discussions, false, ret) }}
+{% else %}
+  <p>No new papers match.</p>
+{% endfor %}
+
+<h2 class="section">Replacements</h2>
+{% for item in replacements %}
+  {{ m.paper(item, me, csrf, bookmarked, discussions, true, ret) }}
+{% else %}
+  <p>No replacements match.</p>
+{% endfor %}
+
+{% if months %}
+<section class="months">
+  <h2>Monthly listings</h2>
+  {% for y, ms in months %}
+    <p><b>{{ y }}:</b> {% for mo in ms|reverse %}<a rel="nofollow" href="/arxiv/month/{{ mo }}">{{ (mo ~ '-01')|date('M') }}</a> {% endfor %}</p>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

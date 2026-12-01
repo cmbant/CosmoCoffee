@@ -1,0 +1,67 @@
+name: cosmocoffee-devcontainer
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/workspaces/CosmoCoffee:cached
+    ports:
+      - "${COSMO_LEGACY_HOST_PORT:-8080}:80"     # legacy phpBB site (repo root)
+      - "${COSMO_LEGACY_TLS_HOST_PORT:-8443}:443" # legacy site over HTTPS (self-signed)
+      - "${COSMO_SITE_HOST_PORT:-8081}:8081"     # new site (site/public)
+    environment:
+      DB_HOST: db
+      DB_NAME: cosmocoffee
+      DB_USER: cosmo
+      DB_PASSWORD: cosmo
+      # Dev mail goes to Mailpit (no TLS, no auth); see http://localhost:8025
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAILPIT_API: http://mailpit:8025
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: cosmocoffee
+      MYSQL_USER: cosmo
+      MYSQL_PASSWORD: cosmo
+      MYSQL_ROOT_PASSWORD: root
+    command: ["--max_allowed_packet=256M", "--sql-mode=NO_ENGINE_SUBSTITUTION"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    ports:
+      # Optional host access (e.g. a GUI client). Override if 3308 is taken.
+      - "${COSMO_DB_HOST_PORT:-3308}:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+      # The legacy phpBB dump (10 MB) is the importer's source; loaded only
+      # when the dbdata volume is first created. To re-import:
+      #   docker volume rm cosmocoffee-devcontainer_dbdata
+      - ../cosmocoffee_new.sql.gz:/docker-entrypoint-initdb.d/10-cosmocoffee.sql.gz:ro
+
+  # Catches all mail sent in dev (activation, password reset, notifications).
+  # Web UI + REST API (/api/v1/messages) for tests on port 8025.
+  mailpit:
+    image: axllent/mailpit:v1.34
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "${COSMO_MAIL_HOST_PORT:-8025}:8025"
+
+volumes:
+  dbdata:

@@ -1,0 +1,54 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Journal clubs' %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/clubs" class="inline-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label>Start a new club called <input type="text" name="name" maxlength="255" required></label> <button type="submit">Create</button>
+</form>
+<p class="small"><a href="/clubs/all" rel="nofollow">List of all clubs</a> · Members share papers with a club from their <a href="/bookmarks" rel="nofollow">bookmarks</a>. Club managers add members.</p>
+{% for c in clubs %}
+<section class="box club" id="club-{{ c.id }}">
+  <h2><a href="/club/{{ c.id }}" rel="nofollow">{{ c.name }}</a> {% if c.manager %}<span class="badge">manager</span>{% endif %}</h2>
+  {% if c.manager %}
+    <form method="post" action="/club/{{ c.id }}" class="stack-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label>Description <textarea name="description" rows="3">{{ c.description }}</textarea></label>
+      <label>Short name <input type="text" name="shortname" value="{{ c.shortname }}" maxlength="32"></label>
+      <button type="submit">Update</button>
+    </form>
+    <h3>Members</h3>
+    <ol class="members">
+    {% for u in c.members %}
+      <li><a href="/user/{{ u.id }}" rel="nofollow">{{ u.username }}</a>
+        {% if u.manager %}<span class="small">(manager)</span>{% endif %}
+        {% if u.id != me.id %}
+        <form method="post" action="/club/{{ c.id }}/members/remove" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="small-btn" type="submit">Remove</button></form>
+        {% if not u.manager %}<form method="post" action="/club/{{ c.id }}/members/manager" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="small-btn" type="submit">Make manager</button></form>{% endif %}
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ol>
+    <form method="post" action="/club/{{ c.id }}/members" class="inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label>Add user (exact username) <input type="text" name="username" maxlength="80" required></label>
+      <label class="check"><input type="checkbox" name="manager" value="1"> as manager</label>
+      <button type="submit">Add</button>
+    </form>
+    <details class="danger-zone"><summary>Delete club</summary>
+      <form method="post" action="/club/{{ c.id }}/delete" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="check"><input type="checkbox" name="confirm" value="yes" required> Yes, delete “{{ c.name }}” (bookmarks are kept)</label>
+        <button type="submit" class="danger">Delete</button>
+      </form>
+    </details>
+  {% else %}
+    {% if c.description %}<p>{{ c.description }}</p>{% endif %}
+    <form method="post" action="/club/{{ c.id }}/members/remove" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ me.id }}"><button class="small-btn" type="submit">Leave club</button></form>
+  {% endif %}
+</section>
+{% else %}
+<p>You are not a member of any journal club yet.</p>
+{% endfor %}
+{% endblock %}

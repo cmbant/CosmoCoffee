@@ -1,0 +1,512 @@
+<?php
+declare(strict_types=1);
+
+namespace Cosmo\Controller;
+
+use Cosmo\Arxiv\KeywordMatcher;
+use Cosmo\Auth\Csrf;
+use Cosmo\Auth\LoginTokens;
+use Cosmo\Http\HttpException;
+use Cosmo\Http\Request;
+use Cosmo\Http\Response;
+use Cosmo\Settings;
+
+/**
+ * Login, logout, registration, activation, password reset, profile and devices.
+ */
+final class AccountController extends Controller
+{
+    public const MIN_PASSWORD = 8;
+    public const RESET_TTL = 86400;
+    public const ACTIVATE_TTL = 14 * 86400;
+    public const MIN_FORM_SECONDS = 3;
+
+    // ------------------------------------------------------------------ login / logout
+
+    public function loginForm(Request $r): Response
+    {
+        if ($this->app->session->loggedIn()) {
+            return $this->redirect(self::safeRedirect($r->q('redirect')));
+        }
+        return $this->anonForm($r, 'account/login.html.twig', ['redirect' => self::safeRedirect($r->q('redirect'), ''), 'username' => '']);
+    }
+
+    public function login(Request $r): Response
+    {
+        $redirect = self::safeRedirect($r->p('redirect'));
+        if ($this->app->session->loggedIn()) {
+            return $this->redirect($redirect);
+        }
+        $this->checkAnonCsrf($r);
+        $login = trim($r->p('username'));
+        $password = $r->p('password');
+        $persistent = $r->p('remember', '') !== '';
+        $this->throttle('login_ip', $this->app->ip);
+        $userKey = mb_strtolower($login);
+        if ($login !== '' && ($wait = $this->app->rateLimiter()->blocked('login_user', $userKey)) > 0) {
+            throw new HttpException(429, 'Too many failed logins for this account. Please wait a few minutes, or reset your password.', ['Retry-After' => (string) $wait]);
+        }
+        $error = 'Incorrect username/email or password.';
+        $users = $login === '' ? [] : $this->app->db()->all(
+            'SELECT * FROM users WHERE username_clean = ? OR email_clean = ? ORDER BY last_visit DESC LIMIT 5',
+            [self::cleanUsername($login), mb_strtolower($login)]
+        );
+        foreach ($users as $u) {
+            $hash = (string) $u['password_hash'];
+            if ($hash === '' || !preg_match('/^\$(2[aby]|argon2i?d?|H|P|CP|H\\\\2[ay])\$/', $hash)) {
+                $error = 'This account has no usable password. Please use "Forgot password" to set a new one.';
+                continue;
+            }
+            if (!$this->app->hasher->verify($password, $hash)) {
+                continue;
+            }
+            if ($u['status'] === 'banned') {
+                return $this->loginError($r, 'This account has been banned.', $login, $redirect);
+            }
+            if ($u['status'] !== 'active') {
+                $msg = (int) $u['inactive_reason'] === 3
+                    ? 'Your account is waiting for approval by an administrator.'
+                    : 'Your account is not active yet. Please follow the activation link sent by email, or use "Forgot password" to activate it.';
+                return $this->loginError($r, $msg, $login, $redirect);
+            }
+            if ($this->app->hasher->needsRehash($hash)) {
+                $this->app->db()->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->app->hasher->hash($password), $u['id']]);
+            }
+            $this->app->rateLimiter()->reset('login_user', mb_strtolower($login));
+            $this->app->auth()->login($this->app->session, $u, $persistent, $r, $this->app->ip);
+            return $this->redirect($redirect);
+        }
+        return $this->loginError($r, $error, $login, $redirect);
+    }
+
+    private function loginError(Request $r, string $error, string $login, string $redirect): Response
+    {
+        if ($login !== '') {
+            $this->app->rateLimiter()->hit('login_user', mb_strtolower($login));
+        }
+        return $this->anonForm($r, 'account/login.html.twig', ['error' => $error, 'username' => $login, 'redirect' => $redirect], 200);
+    }
+
+    public function logout(Request $r): Response
+    {
+        if ($this->app->session->loggedIn()) {
+            $this->app->auth()->logout($this->app->session);
+        }
+        return $this->redirect('/?msg=loggedout');
+    }
+
+    // ------------------------------------------------------------------ registration
+
+    public function registerForm(Request $r): Response
+    {
+        if ($this->app->session->loggedIn()) {
+            return $this->redirect('/');
+        }
+        return $this->anonForm($r, 'account/register.html.twig', ['form' => [], 'terms' => self::TERMS]);
+    }
+
+    public function register(Request $r): Response
+    {
+        if ($this->app->session->loggedIn()) {
+            return $this->redirect('/');
+        }
+        $this->checkAnonCsrf($r);
+        $this->throttle('register', $this->app->ip);
+        $db = $this->app->db();
+        $form = [
+            'username' => trim(preg_replace('/\s+/u', ' ', $r->p('username')) ?? ''),
+            'email' => trim($r->p('email')),
+        ];
+        $errors = [];
+        // Bot traps: honeypot field and minimum fill time (signed timestamp).
+        if ($r->p('website') !== '' || !$this->validFormTime($r->p('ts'))) {
+            $errors[] = 'Please take a moment to fill in the form and try again.';
+        }
+        $u = $form['username'];
+        if (mb_strlen($u) < 3 || mb_strlen($u) > 40) {
+            $errors[] = 'Your username should be your full name (e.g. First Last), 3 to 40 characters.';
+        } elseif (preg_match('/[<>"\x00-\x1f\/\\\\@]/u', $u)) {
+            $errors[] = 'The username contains characters that are not allowed.';
+        } elseif ($db->value('SELECT 1 FROM users WHERE username_clean = ?', [self::cleanUsername($u)])) {
+            $errors[] = 'That username is already taken.';
+        }
+        $email = $form['email'];
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
+            $errors[] = 'Please enter a valid email address.';
+        } elseif ($db->value('SELECT 1 FROM users WHERE email_clean = ?', [mb_strtolower($email)])) {
+            $errors[] = 'An account with that email address already exists. Use "Forgot password" if you cannot log in.';
+        }
+        $pw = $r->p('password');
+        if (strlen($pw) < self::MIN_PASSWORD) {
+            $errors[] = 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
+        } elseif ($pw !== $r->p('password_confirm')) {
+            $errors[] = 'The passwords do not match.';
+        }
+        if ($r->p('accept_terms') === '') {
+            $errors[] = 'You must accept the terms of use.';
+        }
+        if ($errors) {
+            return $this->anonForm($r, 'account/register.html.twig', ['form' => $form, 'errors' => $errors, 'terms' => self::TERMS]);
+        }
+        $now = $this->app->clock->now();
+        $whitelisted = $this->emailWhitelisted($email);
+        try {
+            $id = $this->insertUser($db, $u, $email, $pw, $now, $whitelisted);
+        } catch (\PDOException) {
+            return $this->anonForm($r, 'account/register.html.twig', ['form' => $form, 'errors' => ['That username is already taken.'], 'terms' => self::TERMS]);
+        }
+        if ($whitelisted) {
+            $token = $this->createUserToken($id, 'activate', self::ACTIVATE_TTL);
+            $link = $this->app->baseUrl() . '/activate?u=' . $id . '&k=' . $token;
+            $this->sendMail($email, 'Welcome to CosmoCoffee: activate your account',
+                "Hello $u,\n\nPlease activate your CosmoCoffee account by opening this link:\n\n$link\n\n"
+                . "If you did not register, you can ignore this email.\n\n-- CosmoCoffee\n", $u);
+            $msg = 'Thank you for registering. We have sent an activation link to ' . $email . '.';
+        } else {
+            foreach ($db->all("SELECT email, username FROM users WHERE role = 'admin' AND status = 'active' AND email <> ''") as $a) {
+                $this->sendMail($a['email'], 'CosmoCoffee: new registration needs approval',
+                    "A new user registered with an email domain that is not on the whitelist:\n\n  $u <$email>\n\n"
+                    . "Approve or delete it at " . $this->app->baseUrl() . "/admin/users?status=inactive\n", $a['username']);
+            }
+            $msg = 'Thank you for registering. Your email domain is not on our automatic list, so an administrator will review and activate your account.';
+        }
+        return $this->render($r, 'message.html.twig', ['title' => 'Registration', 'message' => $msg, 'noindex' => true]);
+    }
+
+    private function insertUser(\Cosmo\Db\Database $db, string $u, string $email, string $pw, int $now, bool $whitelisted): int
+    {
+        return $db->tx(function () use ($db, $u, $email, $pw, $now, $whitelisted) {
+            $db->run(
+                "INSERT INTO users (username, username_clean, email, email_clean, password_hash, status, inactive_reason, role, registered, accept_date)
+                 VALUES (?,?,?,?,?, 'inactive', ?, 'user', ?, ?)",
+                [$u, self::cleanUsername($u), $email, mb_strtolower($email), $this->app->hasher->hash($pw), $whitelisted ? 1 : 3, $now, $now]
+            );
+            $id = $db->lastId();
+            $db->run('INSERT INTO user_profile (user_id) VALUES (?)', [$id]);
+            return $id;
+        });
+    }
+
+    /** VALID_DOMAINS whitelist: patterns with * wildcards matched against the whole address (legacy coffee_validate_email). */
+    public function emailWhitelisted(string $email): bool
+    {
+        foreach ($this->app->db()->column('SELECT pattern FROM valid_domains') as $p) {
+            if (self::matchDomainPattern((string) $p, $email)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function matchDomainPattern(string $pattern, string $email): bool
+    {
+        $re = '/^' . str_replace('\*', '.*?', preg_quote(trim($pattern), '/')) . '$/is';
+        return (bool) preg_match($re, $email);
+    }
+
+    public function activateForm(Request $r): Response
+    {
+        $u = $r->qInt('u');
+        $k = $r->q('k');
+        $valid = $this->findUserToken($u, 'activate', $k) !== null;
+        return $this->anonForm($r, 'account/activate.html.twig', ['u' => $u, 'k' => $k, 'valid' => $valid]);
+    }
+
+    public function activate(Request $r): Response
+    {
+        $this->checkAnonCsrf($r);
+        $this->throttle('reset', $this->app->ip);
+        $uid = $r->pInt('u');
+        $tok = $this->findUserToken($uid, 'activate', $r->p('k'));
+        if ($tok === null) {
+            return $this->render($r, 'message.html.twig', ['title' => 'Activation', 'message' => 'This activation link is invalid or has expired. Use "Forgot password" to get a new link.', 'noindex' => true], 400);
+        }
+        $db = $this->app->db();
+        $db->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ? AND status = 'inactive'", [$uid]);
+        $db->run("DELETE FROM user_tokens WHERE user_id = ? AND purpose = 'activate'", [$uid]);
+        $user = $this->app->auth()->activeUser($uid);
+        if ($user === null) {
+            throw new HttpException(403, 'This account cannot be activated.');
+        }
+        $this->app->auth()->login($this->app->session, $user, true, $r, $this->app->ip);
+        return $this->redirect('/account?msg=activated');
+    }
+
+    // ------------------------------------------------------------------ password reset
+
+    public function forgotForm(Request $r): Response
+    {
+        return $this->anonForm($r, 'account/forgot.html.twig', []);
+    }
+
+    public function forgot(Request $r): Response
+    {
+        $this->checkAnonCsrf($r);
+        $this->throttle('reset', $this->app->ip);
+        $login = trim($r->p('username'));
+        if ($login !== '') {
+            $users = $this->app->db()->all(
+                "SELECT * FROM users WHERE (username_clean = ? OR email_clean = ?) AND status <> 'banned' AND email <> '' LIMIT 3",
+                [self::cleanUsername($login), mb_strtolower($login)]
+            );
+            foreach ($users as $u) {
+                if ($this->app->rateLimiter()->hit('reset_user', (string) $u['id']) > 0) {
+                    continue;
+                }
+                $token = $this->createUserToken((int) $u['id'], 'reset', self::RESET_TTL);
+                $link = $this->app->baseUrl() . '/reset-password?u=' . $u['id'] . '&token=' . $token;
+                $this->sendMail((string) $u['email'], 'CosmoCoffee password reset',
+                    "Hello {$u['username']},\n\nSomeone (hopefully you) asked to reset the password for your CosmoCoffee account.\n"
+                    . "Your username is: {$u['username']}\n\nTo choose a new password, open this link within 24 hours:\n\n$link\n\n"
+                    . "If you did not ask for this, ignore this email; your password is unchanged.\n\n-- CosmoCoffee\n", (string) $u['username']);
+            }
+        }
+        return $this->render($r, 'message.html.twig', ['title' => 'Password reset', 'noindex' => true,
+            'message' => 'If an account matches what you entered, we have sent an email with a link to reset the password. Please check your inbox (and spam folder).']);
+    }
+
+    public function resetForm(Request $r): Response
+    {
+        $u = $r->qInt('u');
+        $token = $r->q('token');
+        $valid = $this->findUserToken($u, 'reset', $token) !== null;
+        return $this->anonForm($r, 'account/reset.html.twig', ['u' => $u, 'token' => $token, 'valid' => $valid]);
+    }
+
+    public function reset(Request $r): Response
+    {
+        $this->checkAnonCsrf($r);
+        $this->throttle('reset', $this->app->ip);
+        $uid = $r->pInt('u');
+        $token = $r->p('token');
+        if ($this->findUserToken($uid, 'reset', $token) === null) {
+            return $this->anonForm($r, 'account/reset.html.twig', ['u' => $uid, 'token' => '', 'valid' => false], 400);
+        }
+        $pw = $r->p('password');
+        $error = strlen($pw) < self::MIN_PASSWORD ? 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.'
+            : ($pw !== $r->p('password_confirm') ? 'The passwords do not match.' : '');
+        if ($error !== '') {
+            return $this->anonForm($r, 'account/reset.html.twig', ['u' => $uid, 'token' => $token, 'valid' => true, 'error' => $error]);
+        }
+        $db = $this->app->db();
+        $db->tx(function () use ($db, $uid, $pw) {
+            // Following the emailed link proves the address, so it also activates accounts awaiting email activation.
+            $db->run("UPDATE users SET password_hash = ?,
+                        status = CASE WHEN status = 'inactive' AND inactive_reason IN (1, 2, 4) THEN 'active' ELSE status END,
+                        inactive_reason = CASE WHEN status = 'inactive' AND inactive_reason IN (1, 2, 4) THEN 0 ELSE inactive_reason END
+                      WHERE id = ?", [$this->app->hasher->hash($pw), $uid]);
+            $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$uid]);
+            $db->run('DELETE FROM login_tokens WHERE user_id = ?', [$uid]);
+        });
+        $user = $this->app->auth()->activeUser($uid);
+        if ($user === null) {
+            return $this->render($r, 'message.html.twig', ['title' => 'Password reset', 'noindex' => true,
+                'message' => 'Your password has been changed, but your account is not active yet (waiting for administrator approval).']);
+        }
+        $this->app->auth()->login($this->app->session, $user, true, $r, $this->app->ip);
+        return $this->redirect('/account?msg=reset');
+    }
+
+    // ------------------------------------------------------------------ profile
+
+    public function profileForm(Request $r): Response
+    {
+        $user = $this->requireUser($r);
+        return $this->profilePage($r, $user, [], []);
+    }
+
+    private function profilePage(Request $r, array $user, array $errors, array $form, int $status = 200): Response
+    {
+        $db = $this->app->db();
+        $profile = $db->one('SELECT * FROM user_profile WHERE user_id = ?', [$user['id']]) ?? [];
+        $tokens = $this->app->tokens()->listForUser((int) $user['id']);
+        return $this->render($r, 'account/profile.html.twig', [
+            'user' => $user,
+            'profile' => $form + $profile,
+            'errors' => $errors,
+            'devices' => $tokens,
+            'current_token' => (int) ($this->app->session->token['id'] ?? 0),
+            'default_arxives' => $this->app->settings()->get('default_arxives'),
+            'default_keys' => $this->app->settings()->get('default_arxiv_keys'),
+            'all_cats' => ArxivController::CATEGORIES,
+            'noindex' => true,
+        ], $status);
+    }
+
+    public function saveProfile(Request $r): Response
+    {
+        $user = $this->requireUser($r);
+        $form = [
+            'arxives' => implode(',', array_values(array_intersect(Settings::toList($r->p('arxives')), ArxivController::CATEGORIES))),
+            'keywords' => implode(', ', Settings::toList(mb_substr($r->p('keywords'), 0, 4000))),
+            'interests' => mb_substr(trim($r->p('interests')), 0, 2000),
+            'occupation' => mb_substr(trim($r->p('occupation')), 0, 500),
+            'location' => mb_substr(trim($r->p('location')), 0, 200),
+            'website' => mb_substr(trim($r->p('website')), 0, 200),
+        ];
+        $signature = mb_substr(trim($r->p('signature')), 0, 1000);
+        $errors = [];
+        $keys = Settings::toList($form['keywords']);
+        $bad = KeywordMatcher::invalidKeywords($keys);
+        if ($bad) {
+            $errors[] = 'These keywords are not valid (or too complex) regular expressions: ' . implode(', ', $bad);
+        }
+        if (count($keys) > KeywordMatcher::MAX_KEYWORDS) {
+            $errors[] = 'Please use at most ' . KeywordMatcher::MAX_KEYWORDS . ' keywords.';
+        }
+        if ($form['website'] !== '' && !preg_match('#^https?://[^\s<>"]+$#i', $form['website'])) {
+            $errors[] = 'The website must start with http:// or https://';
+        }
+        if ($errors) {
+            $user['signature'] = $signature;
+            return $this->profilePage($r, $user, $errors, $form, 400);
+        }
+        $db = $this->app->db();
+        $db->tx(function () use ($db, $user, $form, $signature) {
+            $db->run('INSERT INTO user_profile (user_id, arxives, keywords, interests, occupation, location, website) VALUES (?,?,?,?,?,?,?)
+                      ON CONFLICT(user_id) DO UPDATE SET arxives = excluded.arxives, keywords = excluded.keywords, interests = excluded.interests,
+                      occupation = excluded.occupation, location = excluded.location, website = excluded.website',
+                [$user['id'], $form['arxives'], $form['keywords'], $form['interests'], $form['occupation'], $form['location'], $form['website']]);
+            $db->run('UPDATE users SET signature = ?, signature_html = ? WHERE id = ?', [$signature, $this->app->renderer()->render($signature), $user['id']]);
+        });
+        return $this->redirect('/account?msg=saved');
+    }
+
+    public function changePassword(Request $r): Response
+    {
+        $user = $this->requireUser($r);
+        $this->throttle('login_ip', $this->app->ip);
+        $errors = [];
+        if (!$this->app->hasher->verify($r->p('current_password'), (string) $user['password_hash'])) {
+            $errors[] = 'Your current password is not correct.';
+        }
+        $pw = $r->p('password');
+        if (strlen($pw) < self::MIN_PASSWORD) {
+            $errors[] = 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
+        } elseif ($pw !== $r->p('password_confirm')) {
+            $errors[] = 'The new passwords do not match.';
+        }
+        if ($errors) {
+            return $this->profilePage($r, $user, $errors, [], 400);
+        }
+        $this->app->db()->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->app->hasher->hash($pw), $user['id']]);
+        $this->app->tokens()->revokeAll((int) $user['id'], (int) $this->app->session->token['id']);
+        return $this->redirect('/account?msg=pwchanged');
+    }
+
+    public function changeEmail(Request $r): Response
+    {
+        $user = $this->requireUser($r);
+        $this->throttle('login_ip', $this->app->ip);
+        $email = trim($r->p('email'));
+        $errors = [];
+        if (!$this->app->hasher->verify($r->p('current_password'), (string) $user['password_hash'])) {
+            $errors[] = 'Your current password is not correct.';
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
+            $errors[] = 'Please enter a valid email address.';
+        } elseif ($this->app->db()->value('SELECT 1 FROM users WHERE email_clean = ? AND id <> ?', [mb_strtolower($email), $user['id']])) {
+            $errors[] = 'Another account already uses that email address.';
+        }
+        if ($errors) {
+            return $this->profilePage($r, $user, $errors, [], 400);
+        }
+        $this->app->db()->run('UPDATE users SET email = ?, email_clean = ? WHERE id = ?', [$email, mb_strtolower($email), $user['id']]);
+        return $this->redirect('/account?msg=saved');
+    }
+
+    public function signOutDevice(Request $r): Response
+    {
+        $user = $this->requireUser($r);
+        $id = $r->pInt('token_id');
+        if ($r->p('all') !== '') {
+            $this->app->tokens()->revokeAll((int) $user['id'], (int) $this->app->session->token['id']);
+        } elseif ($id === (int) $this->app->session->token['id']) {
+            $this->app->auth()->logout($this->app->session);
+            return $this->redirect('/?msg=loggedout');
+        } else {
+            $this->app->tokens()->revoke($id, (int) $user['id']);
+        }
+        return $this->redirect('/account?msg=signedout#devices');
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** Send mail; a failure is logged, never turned into a 500 after the database was changed. */
+    private function sendMail(string $to, string $subject, string $body, ?string $name = null): bool
+    {
+        try {
+            $this->app->mailer()->send($to, $subject, $body, $name);
+            return true;
+        } catch (\Throwable $e) {
+            error_log('Mail to ' . $to . ' failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    public static function cleanUsername(string $u): string
+    {
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $u) ?? ''));
+    }
+
+    /** Render an anonymous form page: sets the double-submit CSRF cookie and a signed timestamp. */
+    private function anonForm(Request $r, string $template, array $vars, int $status = 200): Response
+    {
+        $token = $r->cookie(Csrf::ANON_COOKIE);
+        if ($token === null || strlen($token) < 20 || !preg_match('/^[A-Za-z0-9_-]+$/', $token)) {
+            $token = $this->app->csrf()->newAnonToken();
+        }
+        $this->app->session->addCookie(Csrf::ANON_COOKIE, $token, ['path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
+        $now = $this->app->clock->now();
+        $vars['anon_csrf'] = $this->app->session->loggedIn() ? $this->app->session->csrf : $token;
+        $vars['form_ts'] = $now . '.' . substr(hash_hmac('sha256', 'ts|' . $now, (string) $this->app->config['secret']), 0, 16);
+        $vars['noindex'] = true;
+        return $this->render($r, $template, $vars, $status);
+    }
+
+    private function checkAnonCsrf(Request $r): void
+    {
+        $s = $this->app->session;
+        $ok = $s->loggedIn() ? $this->app->csrf()->checkLoggedIn($r, (string) $s->token['selector']) : $this->app->csrf()->checkAnon($r);
+        if (!$ok) {
+            throw new HttpException(403, 'Your form could not be verified. Please make sure cookies are enabled, reload the page and try again.');
+        }
+    }
+
+    private function validFormTime(string $ts): bool
+    {
+        if (!preg_match('/^(\d+)\.([0-9a-f]{16})$/D', $ts, $m)) {
+            return false;
+        }
+        $expected = substr(hash_hmac('sha256', 'ts|' . $m[1], (string) $this->app->config['secret']), 0, 16);
+        $age = $this->app->clock->now() - (int) $m[1];
+        return hash_equals($expected, $m[2]) && $age >= self::MIN_FORM_SECONDS && $age < 86400;
+    }
+
+    private function createUserToken(int $userId, string $purpose, int $ttl): string
+    {
+        $token = LoginTokens::b64(random_bytes(24));
+        $now = $this->app->clock->now();
+        $this->app->db()->run('DELETE FROM user_tokens WHERE user_id = ? AND purpose = ?', [$userId, $purpose]);
+        $this->app->db()->run('INSERT INTO user_tokens (user_id, purpose, token_hash, created, expires) VALUES (?,?,?,?,?)',
+            [$userId, $purpose, hash('sha256', $token), $now, $now + $ttl]);
+        return $token;
+    }
+
+    private function findUserToken(int $userId, string $purpose, string $token): ?array
+    {
+        if ($userId <= 0 || $token === '' || strlen($token) > 128) {
+            return null;
+        }
+        return $this->app->db()->one('SELECT * FROM user_tokens WHERE user_id = ? AND purpose = ? AND token_hash = ? AND expires > ?',
+            [$userId, $purpose, hash('sha256', $token), $this->app->clock->now()]);
+    }
+
+    public const TERMS = <<<'HTML'
+<p>Welcome to CosmoCoffee! This forum is intended for academic use by authorised arXiv authors and students.</p>
+<p><b>You must use your real name as your user name.</b></p>
+<p>By accessing CosmoCoffee (cosmocoffee.info), you agree to be legally bound by the following terms. If you do not agree to be legally bound by all of the following terms then please do not access and/or use CosmoCoffee. We may change these at any time and we'll do our utmost in informing you, though it would be prudent to review this regularly yourself as your continued usage of CosmoCoffee after changes mean you agree to be legally bound by these terms as they are updated and/or amended.</p>
+<p>Comments and criticisms should be constructive and polite.
+You agree not to post any abusive, obscene, vulgar, slanderous, hateful, threatening, sexually-orientated or any other material that may violate any laws be it of your country, the country where CosmoCoffee is hosted or International Law. Doing so may lead to you being immediately and permanently banned, with notification of your Internet Service Provider if deemed required by us. The IP address of all posts are recorded to aid in enforcing these conditions. You agree that CosmoCoffee have the right to remove, edit, move or close any topic at any time should we see fit. As a user you agree to any information you have entered to being stored in a database. While this information will not be disclosed to any third party without your consent, CosmoCoffee shall not be held responsible for any hacking attempt that may lead to the data being compromised.</p>
+HTML;
+}

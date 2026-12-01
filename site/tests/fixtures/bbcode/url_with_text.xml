@@ -1,0 +1,5 @@
+<r>I am using the binaries downloaded from:<br/>
+<br/>
+<URL url="http://g95.sourceforge.net"><s>[url=http://g95.sourceforge.net]</s>g95.sourceforge.net<e>[/url]</e></URL>.<br/>
+<br/>
+I tried turning off the optimisation, and recfast did then sucessfully compile.  However, that time modules.f90 failed to compile with a similar message.</r>

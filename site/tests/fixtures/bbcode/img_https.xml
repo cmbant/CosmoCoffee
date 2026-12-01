@@ -1,0 +1,5 @@
+<r>BAO likelihoods are definitely included as well as CMB (I checked the .inputparams file). I did another run, this time using the Metropolis-Hastings method with a sample number of 600000 and this time I almost got the contours I expected.<br/>
+<br/>
+<IMG src="https://imgur.com/sdofjcM.png"><s>[img]</s><URL url="https://imgur.com/sdofjcM.png">https://imgur.com/sdofjcM.png</URL><e>[/img]</e></IMG><br/>
+<br/>
+The reason I changed it to Metropolis was because of the inclusion of BAO data, was my logic sound or were the results better just because of the higher sample number?</r>

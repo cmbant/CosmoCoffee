@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Help and terms of use' %}
+{% block content %}
+<h1>Help</h1>
+<h2>arXiv filtering</h2>
+<p>The <a href="/arxiv">arXiv new</a> page lists new papers in your chosen categories that match your keywords, most relevant first.
+Set your categories and keywords in <a href="/account" rel="nofollow">your profile</a>. Keywords are comma-separated and may be regular
+expressions, e.g. <code>cosm[oi]</code> or <code>dark (matter|energy)</code>. Prefix a keyword with <code>-</code> to exclude papers matching it.</p>
+<h2>Bookmarks and journal clubs</h2>
+<p>Bookmark papers with the ☆ button, add notes and tags, and share bookmarks with a journal club. Club managers can mark papers as discussed (old) or ignored.</p>
+<h2>Posting</h2>
+<p>Posts use BBCode: <code>[b]bold[/b]</code>, <code>[i]italic[/i]</code>, <code>[url=https://…]link[/url]</code>, <code>[quote]…[/quote]</code>,
+<code>[code]…[/code]</code>, <code>[list][*]item[/list]</code>, <code>[img]https://…[/img]</code>. Maths: <code>$…$</code>, <code>$$…$$</code>, <code>\(…\)</code>, <code>\[…\]</code>
+(not inside <code>[code]</code>). arXiv numbers like 2301.01234 are linked automatically.</p>
+<h2 id="terms">Terms of use</h2>
+<div class="terms">{{ terms|raw }}</div>
+{% endblock %}

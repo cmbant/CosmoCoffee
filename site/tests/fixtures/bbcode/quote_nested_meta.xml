@@ -1,0 +1,9 @@
+<r><QUOTE author="ehsan sadri" post_id="8435" time="1535117129" user_id="3076"><s>[quote="ehsan sadri" post_id=8435 time=1535117129 user_id=3076]</s>
+<QUOTE author="Antony Lewis" post_id="8434" time="1535114410" user_id="2"><s>[quote="Antony Lewis" post_id=8434 time=1535114410 user_id=2]</s>
+For the background evolution you should precompute and interpolate the functions, like what use_tabulated_w option does for equations_ppf or the improved devel branch.
+<e>[/quote]</e></QUOTE>
+
+Thank you. my rho_de is ODE. If I use w_de from table, solving rho_de gets error again?
+<e>[/quote]</e></QUOTE>
+
+Nope, it works properly using table and rungekutta simultaneously.</r>

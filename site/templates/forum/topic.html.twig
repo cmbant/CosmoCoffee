@@ -1,0 +1,46 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = topic.title %}
+{% block content %}
+<p class="crumbs"><a href="/forums">Forums</a> › <a href="/forum/{{ forum.id }}">{{ forum.name }}</a></p>
+<h1>{{ topic.title }}{% if topic.locked %} <span class="badge">locked</span>{% endif %}{% if not topic.visible %} <span class="badge danger">deleted</span>{% endif %}</h1>
+{% if paper %}<p class="small">Discussion of <a href="https://arxiv.org/abs/{{ paper.arxiv_tag }}">arXiv:{{ paper.arxiv_tag }}</a>{% if me %} · <a href="/bibtex?arxiv={{ paper.arxiv_tag }}" rel="nofollow">BibTeX</a>{% endif %}</p>{% endif %}
+<div class="actions">
+  {% if can_reply %}<a class="button" href="/topic/{{ topic.id }}/reply" rel="nofollow">Reply</a>{% endif %}
+  {% if me %}
+  <form method="post" action="/topic/{{ topic.id }}/watch" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="watch" value="{{ watching ? '0' : '1' }}">
+    <button type="submit" class="small-btn">{{ watching ? 'Stop watching' : 'Email me replies' }}</button></form>
+  {% endif %}
+  {% if session.isStaff() %}
+  <form method="post" action="/topic/{{ topic.id }}/lock" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="small-btn">{{ topic.locked ? 'Unlock' : 'Lock' }}</button></form>
+  <form method="post" action="/topic/{{ topic.id }}/sticky" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="small-btn">{{ topic.sticky ? 'Unstick' : 'Make sticky' }}</button></form>
+  {% endif %}
+</div>
+{{ m.pager('/topic/' ~ topic.id, page, pages, {}) }}
+{% for p in posts %}
+<article class="post{% if not p.visible %} deleted{% endif %}" id="p{{ p.id }}">
+  <header class="post-head">
+    {% if me and p.author_id > 1 %}<a class="author" href="/user/{{ p.author_id }}" rel="nofollow">{{ p.author_name }}</a>{% else %}<span class="author">{{ p.author_name }}</span>{% endif %}
+    <a class="post-date" href="/post/{{ p.id }}" rel="nofollow">{{ p.created|date_utc('j M Y, H:i') }}</a>
+    {% if p.subject and p.subject != topic.title and p.subject != 'Re: ' ~ topic.title %}<span class="post-subject">{{ p.subject }}</span>{% endif %}
+    {% if not p.visible %}<span class="badge danger">deleted</span>{% endif %}
+  </header>
+  <div class="post-body math-ok">{{ p.html|raw }}</div>
+  {% if p.extra_attachments %}<div class="attachments">{{ p.extra_attachments|raw }}</div>{% endif %}
+  {% if p.edit_count > 0 %}<p class="edited small">Last edited {{ p.edited|date_utc('j M Y') }}</p>{% endif %}
+  {% if p.sig %}<div class="signature">{{ p.sig|raw }}</div>{% endif %}
+  {% if me %}
+  <footer class="post-actions">
+    {% if can_reply %}<a href="/topic/{{ topic.id }}/reply?quote={{ p.id }}" rel="nofollow">Quote</a>{% endif %}
+    {% if p.can_edit %}<a href="/post/{{ p.id }}/edit" rel="nofollow">Edit</a>{% endif %}
+    {% if p.can_delete and p.visible %}
+      <form method="post" action="/post/{{ p.id }}/delete" class="inline" data-confirm="Delete this post?"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="linklike danger">Delete</button></form>
+    {% endif %}
+  </footer>
+  {% endif %}
+</article>
+{% endfor %}
+{{ m.pager('/topic/' ~ topic.id, page, pages, {}) }}
+{% if can_reply %}<p><a class="button" href="/topic/{{ topic.id }}/reply" rel="nofollow">Reply</a></p>
+{% elseif not me %}<p class="note"><a href="/login?redirect=/topic/{{ topic.id }}" rel="nofollow">Log in</a> to reply.</p>{% endif %}
+{% endblock %}

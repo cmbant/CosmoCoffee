@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% set title = user.username %}
+{% block content %}
+<h1>{{ user.username }}{% if user.role != 'user' %} <span class="badge">{{ user.role }}</span>{% endif %}</h1>
+<dl class="profile">
+  <dt>Joined</dt><dd>{{ user.registered|date_utc('j M Y') }}</dd>
+  {% if user.last_visit %}<dt>Last visit</dt><dd>{{ user.last_visit|date_utc('j M Y') }}</dd>{% endif %}
+  <dt>Posts</dt><dd><a href="/search?author={{ user.id }}" rel="nofollow">{{ user.post_count }}</a></dd>
+  <dt>Bookmarks</dt><dd><a href="/bookmarks/user/{{ user.id }}" rel="nofollow">{{ bookmark_count }}</a></dd>
+  {% if profile.interests is defined and profile.interests %}<dt>Research interests</dt><dd>{{ profile.interests|nl2br }}</dd>{% endif %}
+  {% if profile.occupation is defined and profile.occupation %}<dt>Occupation</dt><dd>{{ profile.occupation }}</dd>{% endif %}
+  {% if profile.location is defined and profile.location %}<dt>Location</dt><dd>{{ profile.location }}</dd>{% endif %}
+  {% if website %}<dt>Website</dt><dd><a href="{{ website }}" rel="nofollow ugc noopener">{{ website }}</a></dd>{% endif %}
+  {% if profile.arxives is defined and profile.arxives %}<dt>arXiv categories</dt><dd>{{ profile.arxives }}</dd>{% endif %}
+  {% if clubs %}<dt>Journal clubs</dt><dd>{% for c in clubs %}<a href="/club/{{ c.id }}" rel="nofollow">{{ c.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+</dl>
+{% if user.signature_html %}<div class="signature">{{ user.signature_html|raw }}</div>{% endif %}
+{% if recent %}<h2>Recent posts</h2><ul>{% for p in recent %}<li><a href="/post/{{ p.id }}">{{ p.title }}</a> <span class="small">{{ p.created|date_utc('j M Y') }}</span></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

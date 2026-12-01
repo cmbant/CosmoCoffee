@@ -1,0 +1,337 @@
+<?php
+declare(strict_types=1);
+
+namespace Cosmo\Tests\integration;
+
+use Cosmo\Auth\LoginTokens;
+use Cosmo\Http\Response;
+use Cosmo\Tests\AppTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+final class AuthFlowTest extends AppTestCase
+{
+    private function loginCookie(Response $r): ?array
+    {
+        foreach ($r->cookies as $c) {
+            if ($c['name'] === LoginTokens::COOKIE && $c['value'] !== '') {
+                return $c;
+            }
+        }
+        return null;
+    }
+
+    public static function hashUsers(): array
+    {
+        return [['Test User'], ['Test Argon'], ['Test Phpass'], ['Test Combined'], ['Test CP'], ['Test Admin']];
+    }
+
+    #[DataProvider('hashUsers')]
+    public function testLoginWithEachHashTypeAndRehash(string $user): void
+    {
+        $r = $this->login($user);
+        $this->assertRedirect('/', $r);
+        $c = $this->loginCookie($r);
+        $this->assertNotNull($c);
+        $header = Response::cookieHeader($c, self::NOW);
+        $this->assertStringContainsString('Max-Age=34560000', $header);
+        $this->assertStringContainsString('; Path=/', $header);
+        $this->assertStringContainsString('; Secure', $header);
+        $this->assertStringContainsString('; HttpOnly', $header);
+        $this->assertStringContainsString('; SameSite=Lax', $header);
+        $this->assertStringNotContainsString('Domain', $header);
+        $hash = (string) $this->db()->value('SELECT password_hash FROM users WHERE username = ?', [$user]);
+        $this->assertFalse($this->app->hasher->needsRehash($hash), 'upgraded to password_hash()');
+        $page = $this->get('/');
+        $this->assertStringContainsString(htmlspecialchars($user), $page->body);
+        $this->assertSame('private, no-store', $page->header('Cache-Control'));
+    }
+
+    public function testLoginByEmailCaseInsensitive(): void
+    {
+        $this->assertNotNull($this->loginCookie($this->login('TEST.USER@EXAMPLE.AC.UK')));
+        $this->logoutJar();
+        $this->assertNotNull($this->loginCookie($this->login('  test user ')));
+    }
+
+    public function testFailedLogins(): void
+    {
+        $r = $this->login('Test User', 'wrong');
+        $this->assertStatus(200, $r);
+        $this->assertStringContainsString('Incorrect username/email or password', $r->body);
+        $this->assertNull($this->loginCookie($r));
+        $this->assertStringContainsString('not active yet', $this->login('Test Inactive')->body);
+        $this->assertStringContainsString('banned', $this->login('Test Banned')->body);
+        $this->assertStringContainsString('no usable password', $this->login('Test NoHash', 'anything')->body);
+        $this->assertStringContainsString('Incorrect', $this->login('Nobody At All')->body);
+    }
+
+    public function testLoginRequiresCsrfCookie(): void
+    {
+        $r = $this->request('POST', '/login', ['username' => 'Test User', 'password' => self::PASSWORD, '_csrf' => 'x']);
+        $this->assertStatus(403, $r);
+        $this->get('/login');
+        $r = $this->request('POST', '/login', ['username' => 'Test User', 'password' => self::PASSWORD, '_csrf' => $this->jar['cc_csrf']],
+            ['Sec-Fetch-Site' => 'cross-site']);
+        $this->assertStatus(403, $r);
+    }
+
+    public function testStillLoggedIn300DaysLaterAndCookieRefreshed(): void
+    {
+        $this->login();
+        $this->clock->advance(300 * 86400);
+        $r = $this->get('/account');
+        $this->assertStatus(200, $r);
+        $c = $this->loginCookie($r);
+        $this->assertNotNull($c, 'cookie re-sent with new expiry');
+        $this->assertSame(400 * 86400, $c['options']['max_age']);
+        // Same request again within a day: no cookie, no write.
+        $this->clock->advance(600);
+        $this->assertNull($this->loginCookie($this->get('/account')));
+        // And another 399 days later, still fine.
+        $this->clock->advance(399 * 86400);
+        $this->assertStatus(200, $this->get('/account'));
+    }
+
+    public function testParallelRequestsDoNotLogOut(): void
+    {
+        $this->login();
+        $cookie = $this->jar['cc_login'];
+        $this->clock->advance(2 * 86400);
+        // Two "tabs" sending the same cookie: both are accepted (no rotation).
+        $this->assertStatus(200, $this->get('/account'));
+        $this->jar['cc_login'] = $cookie;
+        $this->assertStatus(200, $this->get('/account'));
+    }
+
+    public function testSessionLoginWithoutRememberMe(): void
+    {
+        $r = $this->login('Test User', self::PASSWORD, false);
+        $c = $this->loginCookie($r);
+        $this->assertArrayNotHasKey('max_age', $c['options']);
+        $this->assertStringNotContainsString('Max-Age', Response::cookieHeader($c, self::NOW));
+        $this->clock->advance(23 * 3600);
+        $this->assertStatus(200, $this->get('/account'));
+        $this->clock->advance(25 * 3600);
+        $r = $this->get('/account');
+        $this->assertSame(302, $r->status);
+    }
+
+    public function testLogoutRevokesTokenAndRequiresPost(): void
+    {
+        $this->login();
+        $cookie = $this->jar['cc_login'];
+        $this->assertSame(405, $this->get('/logout')->status);
+        $r = $this->post('/logout');
+        $this->assertRedirect('/?msg=loggedout', $r);
+        $this->assertArrayNotHasKey('cc_login', $this->jar);
+        $this->jar['cc_login'] = $cookie; // replaying the old cookie no longer works
+        $r = $this->get('/account');
+        $this->assertSame(302, $r->status);
+    }
+
+    public function testLegacyPhpbbCookieMigration(): void
+    {
+        $this->jar = ['phpbb3_p5d3a_u' => '900003', 'phpbb3_p5d3a_k' => 'legacykey0123456789', 'phpbb3_p5d3a_sid' => 'abc'];
+        $r = $this->get('/account');
+        $this->assertStatus(200, $r);
+        $this->assertStringContainsString('Test User', $r->body);
+        $this->assertArrayHasKey('cc_login', $this->jar);
+        foreach (['_u', '_k', '_sid'] as $s) {
+            $this->assertArrayNotHasKey('phpbb3_p5d3a' . $s, $this->jar, 'legacy cookies expired');
+        }
+        $this->assertSame(0, (int) $this->db()->value('SELECT COUNT(*) FROM login_tokens WHERE legacy = 1 AND user_id = 900003'));
+        // A replay of the legacy cookie does nothing now.
+        $this->jar = ['phpbb3_p5d3a_u' => '900003', 'phpbb3_p5d3a_k' => 'legacykey0123456789'];
+        $this->assertSame(302, $this->get('/account')->status);
+    }
+
+    public function testWrongLegacyCookieIgnored(): void
+    {
+        $this->jar = ['phpbb3_p5d3a_u' => '900003', 'phpbb3_p5d3a_k' => 'wrongkey0123456789'];
+        $this->assertSame(302, $this->get('/account')->status);
+        $this->assertArrayNotHasKey('cc_login', $this->jar);
+    }
+
+    public function testCsrfRequiredForLoggedInPosts(): void
+    {
+        $this->login();
+        $r = $this->request('POST', '/bookmarks/add', ['tag' => '2607.19471', '_csrf' => 'bogus']);
+        $this->assertStatus(403, $r);
+        $r = $this->request('POST', '/bookmarks/add', ['tag' => '2607.19471']);
+        $this->assertStatus(403, $r);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM bookmarks WHERE arxiv_tag = '2607.19471' AND user_id = 900003"));
+        $this->assertRedirect('/bookmarks?msg=bookmarked#2607.19471', $this->post('/bookmarks/add', ['tag' => '2607.19471']));
+    }
+
+    public function testRegistrationWithWhitelistedDomainAndActivation(): void
+    {
+        $this->get('/register');
+        $form = ['username' => 'Jane Researcher', 'email' => 'jane@physics.example.ac.uk', 'password' => 'a long password',
+                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'website' => ''];
+        $form['ts'] = $this->formTs();
+        $r = $this->post('/register', $form);
+        $this->assertStatus(200, $r);
+        $this->assertStringContainsString('activation link', $r->body);
+        $mail = $this->mail->last();
+        $this->assertSame('jane@physics.example.ac.uk', $mail['to']);
+        $this->assertMatchesRegularExpression('#https://cosmocoffee.info/activate\?u=(\d+)&k=([\w-]+)#', $mail['body']);
+        preg_match('#/activate\?u=(\d+)&k=([\w-]+)#', $mail['body'], $m);
+        // Not active until activated
+        $this->assertStringContainsString('not active yet', $this->login('Jane Researcher', 'a long password')->body);
+        // GET shows a button (link scanners can't activate)
+        $this->assertStringContainsString('Activate my account', $this->get("/activate?u={$m[1]}&k={$m[2]}")->body);
+        $this->assertSame('inactive', $this->db()->value('SELECT status FROM users WHERE id = ?', [$m[1]]));
+        $r = $this->post('/activate', ['u' => $m[1], 'k' => $m[2]]);
+        $this->assertRedirect('/account?msg=activated', $r);
+        $this->assertSame('active', $this->db()->value('SELECT status FROM users WHERE id = ?', [$m[1]]));
+        $this->assertArrayHasKey('cc_login', $this->jar);
+        $this->assertGreaterThan(0, (int) $this->db()->value('SELECT accept_date FROM users WHERE id = ?', [$m[1]]));
+    }
+
+    private function formTs(): string
+    {
+        // Register page was rendered "now"; pretend the user took 10 seconds.
+        $page = $this->get('/register');
+        preg_match('/name="ts" value="([^"]+)"/', $page->body, $m);
+        $this->clock->advance(10);
+        return $m[1];
+    }
+
+    public function testRegistrationNonWhitelistedNeedsAdmin(): void
+    {
+        $form = ['username' => 'Gmail Person', 'email' => 'someone@gmail.com', 'password' => 'a long password',
+                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'ts' => $this->formTs()];
+        $r = $this->post('/register', $form);
+        $this->assertStringContainsString('administrator will review', $r->body);
+        $this->assertSame(3, (int) $this->db()->value("SELECT inactive_reason FROM users WHERE email = 'someone@gmail.com'"));
+        $this->assertSame('test.admin@example.ac.uk', $this->mail->last()['to']);
+        $this->assertStringContainsString('waiting for approval', $this->login('Gmail Person', 'a long password')->body);
+        // Admin approves
+        $this->logoutJar();
+        $this->login('Test Admin');
+        $id = (int) $this->db()->value("SELECT id FROM users WHERE email = 'someone@gmail.com'");
+        $this->assertRedirect('/admin/users?q=&status=', $this->post("/admin/users/$id", ['action' => 'activate']));
+        $this->assertSame('someone@gmail.com', $this->mail->last()['to']);
+        $this->logoutJar();
+        $this->assertArrayHasKey('cc_login', ($this->login('Gmail Person', 'a long password') ? $this->jar : []));
+    }
+
+    public function testRegistrationBotTrapsAndValidation(): void
+    {
+        $base = ['username' => 'Bot Person', 'email' => 'bot@x.ac.uk', 'password' => 'a long password', 'password_confirm' => 'a long password', 'accept_terms' => '1'];
+        $this->get('/register');
+        $r = $this->post('/register', $base + ['ts' => $this->formTs(), 'website' => 'http://spam']);
+        $this->assertStringContainsString('take a moment', $r->body);
+        $page = $this->get('/register');
+        preg_match('/name="ts" value="([^"]+)"/', $page->body, $m);
+        $r = $this->post('/register', $base + ['ts' => $m[1]]); // too fast
+        $this->assertStringContainsString('take a moment', $r->body);
+        $r = $this->post('/register', ['username' => 'test user', 'email' => 'bad', 'password' => 'short', 'password_confirm' => 'x', 'ts' => $this->formTs()]);
+        foreach (['already taken', 'valid email', 'at least 8', 'accept the terms'] as $msg) {
+            $this->assertStringContainsString($msg, $r->body);
+        }
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM users WHERE username = 'Bot Person'"));
+    }
+
+    public function testPasswordResetFlow(): void
+    {
+        $this->login(); // a second device
+        $other = $this->jar;
+        $this->logoutJar();
+        $this->get('/forgot-password');
+        $r = $this->post('/forgot-password', ['username' => 'test.user@example.ac.uk']);
+        $this->assertStringContainsString('If an account matches', $r->body);
+        preg_match('#/reset-password\?u=(\d+)&token=([\w-]+)#', $this->mail->last()['body'], $m);
+        $this->assertSame('900003', $m[1]);
+        $this->assertStringContainsString('<form method="post" action="/reset-password"', $this->get("/reset-password?u={$m[1]}&token={$m[2]}")->body);
+        $r = $this->post('/reset-password', ['u' => $m[1], 'token' => $m[2], 'password' => 'brand new pass', 'password_confirm' => 'brand new pass']);
+        $this->assertRedirect('/account?msg=reset', $r);
+        $this->assertArrayHasKey('cc_login', $this->jar);
+        // Token is single use, other sessions were signed out, new password works.
+        $this->assertStringContainsString('invalid or has expired', $this->get("/reset-password?u={$m[1]}&token={$m[2]}")->body);
+        $mine = $this->jar;
+        $this->jar = $other;
+        $this->assertSame(302, $this->get('/account')->status);
+        $this->jar = [];
+        $this->assertNotNull($this->loginCookie($this->login('Test User', 'brand new pass')));
+        // Unknown accounts get the same response and no mail.
+        $n = count($this->mail->sent);
+        $this->assertStringContainsString('If an account matches', $this->post('/forgot-password', ['username' => 'nobody@nowhere'])->body);
+        $this->assertCount($n, $this->mail->sent);
+        unset($mine);
+    }
+
+    public function testLegacyResetLinkStillWorks(): void
+    {
+        $r = $this->get('/app.php/user/reset_password?u=900005&token=legacyresettoken');
+        $this->assertRedirect('/reset-password?u=900005&token=legacyresettoken', $r, 301);
+        $this->assertStringContainsString('Set password and log in', $this->get($r->header('Location'))->body);
+        $r = $this->post('/reset-password', ['u' => '900005', 'token' => 'legacyresettoken', 'password' => 'brand new pass', 'password_confirm' => 'brand new pass']);
+        $this->assertRedirect('/account?msg=reset', $r);
+    }
+
+    public function testResetActivatesEmailUnconfirmedAccount(): void
+    {
+        $this->get('/forgot-password');
+        $this->post('/forgot-password', ['username' => 'Test Inactive']);
+        preg_match('#/reset-password\?u=(\d+)&token=([\w-]+)#', $this->mail->last()['body'], $m);
+        $this->post('/reset-password', ['u' => $m[1], 'token' => $m[2], 'password' => 'brand new pass', 'password_confirm' => 'brand new pass']);
+        $this->assertSame('active', $this->db()->value('SELECT status FROM users WHERE id = 900007'));
+    }
+
+    public function testDevicesListAndSignOut(): void
+    {
+        $this->login();
+        $first = $this->jar;
+        $this->jar = [];
+        $this->login();
+        $page = $this->get('/account');
+        // Two new logins plus the imported phpBB "remember me" key of this user.
+        $this->assertSame(3, substr_count($page->body, 'name="token_id"'));
+        $this->assertStringContainsString('old forum login', $page->body);
+        $this->post('/account/devices', ['all' => '1']);
+        $this->assertStatus(200, $this->get('/account'));
+        $this->jar = $first;
+        $this->assertSame(302, $this->get('/account')->status, 'other device signed out');
+    }
+
+    public function testPasswordChangeSignsOutOtherDevices(): void
+    {
+        $this->login();
+        $first = $this->jar;
+        $this->jar = [];
+        $this->login();
+        $r = $this->post('/account/password', ['current_password' => self::PASSWORD, 'password' => 'another password', 'password_confirm' => 'another password']);
+        $this->assertRedirect('/account?msg=pwchanged', $r);
+        $this->assertStatus(200, $this->get('/account'));
+        $this->jar = $first;
+        $this->assertSame(302, $this->get('/account')->status);
+        $this->jar = [];
+        $this->login('Test User', 'another password');
+        $r = $this->post('/account/password', ['current_password' => 'nope', 'password' => 'x23456789', 'password_confirm' => 'x23456789']);
+        $this->assertStringContainsString('not correct', $r->body);
+    }
+
+    public function testBanRevokesTokens(): void
+    {
+        $this->login();
+        $user = $this->jar;
+        $this->jar = [];
+        $this->login('Test Admin');
+        $this->post('/admin/users/900003', ['action' => 'ban']);
+        $this->jar = $user;
+        $this->assertSame(302, $this->get('/account')->status);
+    }
+
+    public function testLoginRateLimit(): void
+    {
+        $this->configOverrides = ['rate_limits' => ['login_ip' => [3, 600]]];
+        $this->newApp();
+        for ($i = 0; $i < 3; $i++) {
+            $this->assertSame(200, $this->login('Test User', 'wrong')->status);
+        }
+        $r = $this->login('Test User', self::PASSWORD);
+        $this->assertStatus(429, $r);
+        $this->assertNotNull($r->header('Retry-After'));
+    }
+}

@@ -1,0 +1,18 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Admin' %}
+{% block content %}
+<h1>Admin</h1>
+<ul class="stats">
+  <li>{{ stats.users }} users ({{ stats.awaiting }} awaiting approval)</li>
+  <li>{{ stats.posts }} posts, {{ stats.bookmarks }} bookmarks</li>
+  <li>{{ stats.logins }} active login tokens</li>
+  <li>Latest arXiv date: {{ stats.arxiv_date }}</li>
+</ul>
+<nav class="subnav">
+  <a href="/admin/users?status=inactive">Users awaiting activation</a>
+  <a href="/admin/users">Users</a>
+  <a href="/admin/domains">Email domain whitelist</a>
+  <a href="/admin/forums">Forums</a>
+  <a href="/admin/traffic">Traffic (24 h)</a>
+</nav>
+{% endblock %}

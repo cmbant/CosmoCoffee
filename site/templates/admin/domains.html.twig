@@ -1,0 +1,14 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Email domain whitelist' %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p>Registrations with a matching email are activated by email; others wait for admin approval. Patterns match the whole address; <code>*</code> is a wildcard (e.g. <code>*.ac.uk</code>, <code>*@cern.ch</code>).</p>
+<form method="get" action="/admin/domains" class="inline-form"><label>Test an address <input type="text" name="test" value="{{ test }}"></label><button type="submit">Test</button>
+{% if result is not null %}<b>{{ result ? 'whitelisted' : 'not whitelisted' }}</b>{% endif %}</form>
+<form method="post" action="/admin/domains" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf }}"><label>Add pattern <input type="text" name="add" maxlength="64" required></label><button type="submit">Add</button></form>
+<ul class="columns">
+{% for d in domains %}
+<li>{{ d.pattern }} <form method="post" action="/admin/domains" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="delete" value="{{ d.id }}"><button class="small-btn danger" type="submit">×</button></form></li>
+{% endfor %}
+</ul>
+{% endblock %}

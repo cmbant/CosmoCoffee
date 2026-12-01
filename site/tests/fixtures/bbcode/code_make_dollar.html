@@ -1,0 +1,2 @@
+It&#039;s a problem with the make rules.  Try commenting out the lines:<br><pre class="code"><code>%.o: %.F90
+   $(F90) $(FFLAGS) $(INCS) -c -o $@ $&lt;</code></pre>...so that you only have one rule to make the .o files.

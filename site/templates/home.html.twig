@@ -1,0 +1,36 @@
+{% extends 'base.html.twig' %}
+{% set title = 'CosmoCoffee' %}
+{% block content %}
+<div class="home-grid">
+  <section class="home-main">
+    <h1>CosmoCoffee</h1>
+    <p class="home-arxiv"><a class="button" href="/arxiv">ArXiv New &rarr;</a>
+      <span class="small">Latest listing {{ arxiv_date|date('l j F Y') }}{% if me %}, filtered by your categories and keywords{% else %}. <a href="/login" rel="nofollow">Log in</a> to filter by your own keywords, bookmark papers and join journal clubs{% endif %}.</span></p>
+    {% for f in recent %}
+    <section class="box topic-box{% if f.id == 11 %} title-only-mobile{% endif %}">
+      <h2><a href="/forum/{{ f.id }}">{{ f.name }}</a> <a class="more" href="/forum/{{ f.id }}">All topics &rarr;</a></h2>
+      <ul class="compact">
+      {% for t in f.topics %}
+        <li><a href="/topic/{{ t.id }}">{{ t.title }}</a> <span class="meta">{{ t.last_post_time|ago }}{% if t.reply_count %} · {{ t.reply_count }} repl{{ t.reply_count == 1 ? 'y' : 'ies' }}{% endif %}</span></li>
+      {% endfor %}
+      </ul>
+    </section>
+    {% endfor %}
+  </section>
+  {% if me %}
+  <aside class="home-side">
+    <section class="box">
+      <h2><a href="/bookmarks" rel="nofollow">Recent bookmarks</a></h2>
+      <ul class="compact">
+      {% for b in bookmarks %}
+        <li><a href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a> <span class="math-ok">{{ b.title }}</span>{% if b.note %} <em class="note-inline">— {{ b.note }}</em>{% endif %}</li>
+      {% else %}
+        <li>No bookmarks yet. Use the ☆ Bookmark buttons on <a href="/arxiv">ArXiv New</a>.</li>
+      {% endfor %}
+      </ul>
+      {% if clubs %}<p class="small">Clubs: {% for c in clubs %}<a href="/club/{{ c.id }}" rel="nofollow">{{ c.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </section>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends 'base.html.twig' %}
+{% set title = status == 404 ? 'Page not found' : (status == 429 ? 'Slow down' : 'Error') %}
+{% set noindex = true %}{% set canonical = '/' %}{% set path = '' %}{% set me = session.user %}{% set flash = '' %}{% set base_url = '' %}{% set assets_version = '1' %}{% set mathjax = false %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="message">{{ message|nl2br }}</p>
+<p><a href="/">Go to the home page</a></p>
+{% endblock %}

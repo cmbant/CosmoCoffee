@@ -1,0 +1,20 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Forums' %}
+{% block content %}
+<h1>Forums</h1>
+<table class="table">
+<thead><tr><th>Forum</th><th>Access</th><th>In navigation</th><th>Read only</th><th>Position</th><th></th></tr></thead>
+<tbody>
+{% for f in forums %}
+<tr>
+  <td><form method="post" action="/admin/forums" id="forum-{{ f.id }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ f.id }}"></form><a href="/forum/{{ f.id }}">{{ f.name }}</a> <span class="small">({{ f.topic_count }} topics)</span></td>
+  <td><select form="forum-{{ f.id }}" name="access">{% for a in ['public','registered','staff'] %}<option {% if a == f.access %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></td>
+  <td><input form="forum-{{ f.id }}" type="checkbox" name="in_nav" value="1" {% if f.in_nav %}checked{% endif %}></td>
+  <td><input form="forum-{{ f.id }}" type="checkbox" name="readonly" value="1" {% if f.readonly %}checked{% endif %}></td>
+  <td><input form="forum-{{ f.id }}" type="number" name="position" value="{{ f.position }}" style="width:5em"></td>
+  <td><button form="forum-{{ f.id }}" type="submit" class="small-btn">Save</button></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

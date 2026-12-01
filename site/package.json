@@ -1,0 +1,11 @@
+{
+  "name": "cosmocoffee-site-tests",
+  "private": true,
+  "description": "Browser end-to-end tests (Playwright). Keep @playwright/test in sync with PLAYWRIGHT_VERSION in .devcontainer/scripts/post-create.sh.",
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

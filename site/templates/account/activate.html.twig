@@ -1,0 +1,16 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Activate account' %}
+{% block content %}
+<div class="narrow">
+<h1>Activate your account</h1>
+{% if valid %}
+<form method="post" action="/activate" class="stack-form">
+  <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
+  <input type="hidden" name="u" value="{{ u }}"><input type="hidden" name="k" value="{{ k }}">
+  <button type="submit">Activate my account</button>
+</form>
+{% else %}
+<p class="error">This activation link is invalid or has expired. You can use <a href="/forgot-password" rel="nofollow">Forgot password</a> to activate your account by email.</p>
+{% endif %}
+</div>
+{% endblock %}

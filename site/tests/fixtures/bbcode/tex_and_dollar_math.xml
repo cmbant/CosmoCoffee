@@ -1,0 +1,11 @@
+<t>I changed<br/>
+<br/>
+templates/subSilver/viewtopic_body.tpl<br/>
+<br/>
+so all of topic title is not a (reduncant) link. Then in viewtopic.php I added<br/>
+<br/>
+$topic_title = make_clickable($topic_title);<br/>
+<br/>
+This has the effect of making astro-ph numbers in titles clickable to arxiv.<br/>
+<br/>
+So I removed requirement about putting astro-ph number in first line of message as well as in title.</t>

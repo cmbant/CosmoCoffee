@@ -1,0 +1,40 @@
+User-agent: *
+Crawl-Delay: 5
+Disallow: /arxiv/
+Disallow: /arxiv_new.php
+Disallow: /discuss
+Disallow: /arxivref.php
+Disallow: /arxiv_view.php
+Disallow: /bibtex
+Disallow: /bookmark
+Disallow: /club
+Disallow: /search
+Disallow: /user/
+Disallow: /memberlist.php
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /account
+Disallow: /admin
+Disallow: /post/
+Disallow: /download/
+Disallow: /help-assistant
+Disallow: /*?*sid=
+
+Sitemap: https://cosmocoffee.info/sitemap.xml
+
+User-agent: AspiegelBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: SemrushBot-SA
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: Yandex
+Disallow: /

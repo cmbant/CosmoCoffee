@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Choose a new password' %}
+{% block content %}
+<div class="narrow">
+<h1>Choose a new password</h1>
+{% if valid %}
+  {% if error is defined %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/reset-password" class="stack-form">
+    <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
+    <input type="hidden" name="u" value="{{ u }}"><input type="hidden" name="token" value="{{ token }}">
+    <label>New password (at least 8 characters) <input type="password" name="password" minlength="8" required autocomplete="new-password" autofocus></label>
+    <label>Confirm new password <input type="password" name="password_confirm" minlength="8" required autocomplete="new-password"></label>
+    <button type="submit">Set password and log in</button>
+  </form>
+{% else %}
+  <p class="error">This password reset link is invalid or has expired. <a href="/forgot-password" rel="nofollow">Request a new one</a>.</p>
+{% endif %}
+</div>
+{% endblock %}

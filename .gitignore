@@ -1,8 +1,20 @@
+# Local dumps, keys and notes (never commit)
 *_database.html
+*_database_files/
 *.gz
 *.zip
+*.rar
+*.pem
 SQL.txt
-.vscode
 Pair_*
-*_database_files/
+
+# Runtime data copied from the old site / production: arxiv.db and files/ (see NEW_SITE_PLAN.md §12)
+/data/
+
+# SQLite databases, except the small committed test fixtures
 *.db
+!site/tests/fixtures/*.db
+
+# Keep workspace line-ending settings in Git while ignoring local VS Code files.
+.vscode/*
+!.vscode/settings.json

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ title|default('CosmoCoffee') }}{% endblock %}{% if title is defined and title != 'CosmoCoffee' %} · CosmoCoffee{% endif %}</title>
+{% if noindex %}<meta name="robots" content="noindex,nofollow">{% endif %}
+{% if description is defined and description %}<meta name="description" content="{{ description }}">{% endif %}
+<link rel="canonical" href="{{ base_url }}{{ canonical }}">
+<link rel="icon" href="/favicon.ico">
+<link rel="alternate" type="application/atom+xml" title="CosmoCoffee recent topics" href="/feed">
+<link rel="stylesheet" href="/assets/site.css?v={{ assets_version }}">
+{% if csrf %}<meta name="csrf-token" content="{{ csrf }}">{% endif %}
+<script src="/assets/site.js?v={{ assets_version }}" defer></script>
+{% if mathjax %}
+<script src="/assets/mathjax-config.js?v={{ assets_version }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" id="MathJax-script" async></script>
+{% endif %}
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/"><img class="logo" src="/assets/logo.png?v={{ assets_version }}" alt="" width="108" height="53"> CosmoCoffee</a>
+    <button class="nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false">Menu</button>
+    <nav id="main-nav" class="main-nav" aria-label="Main">
+      <div class="nav-row">
+        <a href="/arxiv" {% if path starts with '/arxiv' %}class="active"{% endif %}>ArXiv New</a>
+        <a href="/bookmarks" rel="nofollow" {% if path starts with '/bookmarks' %}class="active"{% endif %}>Bookmarks</a>
+        <a href="/clubs" rel="nofollow" {% if path starts with '/club' %}class="active"{% endif %}>Journal clubs</a>
+        {% if me %}<a href="/search" rel="nofollow" {% if path == '/search' %}class="active"{% endif %}>Search</a>{% endif %}
+        <span class="nav-spacer"></span>
+        {% if me %}
+          <a href="/account" rel="nofollow" class="user-link {% if path == '/account' %}active{% endif %}">{{ me.username }}</a>
+          {% if session.isAdmin() %}<a href="/admin" rel="nofollow">Admin</a>{% endif %}
+          <form method="post" action="/logout" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="linklike" type="submit">Log out</button></form>
+        {% else %}
+          <a href="/login" rel="nofollow">Log in</a>
+          <a href="/register" rel="nofollow">Register</a>
+        {% endif %}
+      </div>
+      <div class="nav-row forums">
+        <a href="/forum/8" {% if path == '/forum/8' %}class="active"{% endif %}>Jobs</a>
+        <a href="/forum/9" {% if path == '/forum/9' %}class="active"{% endif %}>Meetings</a>
+        <a href="/forum/11" {% if path == '/forum/11' %}class="active"{% endif %}>Software</a>
+        <a href="/forums" {% if path == '/forums' %}class="active"{% endif %}>All forums</a>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+{% if flash %}<p class="flash">{{ flash }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer class="site-footer wrap">
+  <a href="/forums">All forums</a> · <a href="/help">Help &amp; terms</a> · <a href="/feed">Atom feed</a>{% if me %} · <a href="/bibtex" rel="nofollow">BibTeX lookup</a> · <a href="/help-assistant" rel="nofollow">Code help assistant</a>{% endif %}
+</footer>
+</body>
+</html>

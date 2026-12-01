@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = 'Search arXiv listings' %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="get" action="/arxiv/search" class="stack-form">
+  <label>Words, author or phrase <input type="search" name="q" value="{{ q }}" maxlength="200" autofocus></label>
+  <div class="row">
+    <label>From <input type="date" name="from" value="{{ from }}"></label>
+    <label>To <input type="date" name="to" value="{{ to }}"></label>
+  </div>
+  <fieldset class="cats"><legend>Categories</legend>
+    {% for c in all_cats %}<label class="check"><input type="checkbox" name="c[]" value="{{ c }}" {% if c in cats %}checked{% endif %}> {{ c }}</label>{% endfor %}
+  </fieldset>
+  <button type="submit">Search</button>
+</form>
+{% if q %}
+  <p class="small">{{ results|length }} result{{ results|length == 1 ? '' : 's' }}{% if truncated %} (first 500 listings only; narrow the dates){% endif %}.</p>
+  {% for item in results %}
+    <p class="small">{{ item.date }}</p>
+    {{ m.paper(item, me, csrf, bookmarked, discussions, false, '/arxiv/search') }}
+  {% endfor %}
+{% endif %}
+{% endblock %}

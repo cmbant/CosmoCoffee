@@ -1,0 +1,9 @@
+/vendor/
+/node_modules/
+/config.php
+/var/
+/tests/e2e/artifacts/
+/test-results/
+/playwright-report/
+.phpunit.cache/
+.phpunit.result.cache

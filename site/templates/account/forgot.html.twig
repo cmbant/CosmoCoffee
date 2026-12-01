@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Forgot password' %}
+{% block content %}
+<div class="narrow">
+<h1>Forgot your password?</h1>
+<p>Enter your username or email address and we will email you a link to choose a new password.</p>
+<form method="post" action="/forgot-password" class="stack-form">
+  <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
+  <label>Username or email <input type="text" name="username" required autofocus></label>
+  <button type="submit">Send reset link</button>
+</form>
+</div>
+{% endblock %}

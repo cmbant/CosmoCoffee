@@ -1,0 +1,204 @@
+<r>Hi there<br/>
+I was hoping to use the <URL url="https://cobaya.readthedocs.io/en/latest/post.html"><s>[url=https://cobaya.readthedocs.io/en/latest/post.html]</s>post-processing capabilities of Cobaya<e>[/url]</e></URL> to add some likelihoods to a previous Planck-only run. I thought I could do the following:<br/>
+
+<HR><s>[hr]</s><e>[/hr]</e></HR>
+First, the run with Planck and the following settings:
+<CODE><s>[code]</s><i>
+</i>sampler:
+  mcmc:
+    Rminus1_cl_stop: 0.3
+    Rminus1_stop: 0.05
+    covmat: auto
+    drag: true
+    oversample_power: 0.4
+    learn_proposal: true
+    measure_speeds: true
+likelihood:
+  planck_2018_lowl.EE:
+  planck_2018_lowl.TT:
+  planck_NPIPE_highl_CamSpec.TTTEEE:
+  planckpr4lensing:
+    package_install:
+      github_repository: carronj/planck_PR4_lensing
+      min_version: 1.0.2
+params:
+  Omega_fld: 0.0
+  Omega_scf: 0.0
+  Omega_Lambda:
+    latex: \Omega_\Lambda
+  A_s:
+    latex: A_\mathrm{s}
+    value: 'lambda logA: 1e-10*np.exp(logA)'
+  H0:
+    latex: H_0
+  Omega_m:
+    latex: \Omega_\mathrm{m}
+  YHe:
+    latex: Y_\mathrm{P}
+  logA:
+    drop: true
+    latex: \log(10^{10} A_\mathrm{s})
+    prior:
+      max: 3.91
+      min: 1.61
+    proposal: 0.001
+    ref:
+      dist: norm
+      loc: 3.05
+      scale: 0.001
+  m_ncdm:
+    renames: mnu
+    value: 0.06
+  n_s:
+    latex: n_\mathrm{s}
+    prior:
+      max: 1.2
+      min: 0.8
+    proposal: 0.002
+    ref:
+      dist: norm
+      loc: 0.965
+      scale: 0.004
+  omega_b:
+    latex: \Omega_\mathrm{b} h^2
+    prior:
+      max: 0.1
+      min: 0.005
+    proposal: 0.0001
+    ref:
+      dist: norm
+      loc: 0.0224
+      scale: 0.0001
+  omega_cdm:
+    latex: \Omega_\mathrm{c} h^2
+    prior:
+      max: 0.99
+      min: 0.001
+    proposal: 0.0005
+    ref:
+      dist: norm
+      loc: 0.12
+      scale: 0.001
+  omegamh2:
+    derived: 'lambda Omega_m, H0: Omega_m*(H0/100)**2'
+    latex: \Omega_\mathrm{m} h^2
+  tau_reio:
+    latex: \tau_\mathrm{reio}
+    prior:
+      max: 0.8
+      min: 0.01
+    proposal: 0.003
+    ref:
+      dist: norm
+      loc: 0.055
+      scale: 0.006
+  z_reio:
+    latex: z_\mathrm{re}
+  A:
+    derived: 'lambda A_s: 1e9*A_s'
+    latex: 10^9 A_\mathrm{s}
+  age:
+    latex: '{\rm{Age}}/\mathrm{Gyr}'
+  clamp:
+    derived: 'lambda A_s, tau_reio: 1e9*A_s*np.exp(-2*tau_reio)'
+    latex: 10^9 A_\mathrm{s} e^{-2\tau}
+  rs_drag:
+    latex: r_\mathrm{drag}
+  s8h5:
+    derived: 'lambda sigma8, H0: (sigma8*(H0*1e-2)**(-0.5) if (H0&gt;0) else 0)'
+    latex: \sigma_8/h^{0.5}
+  s8omegamp25:
+    derived: 'lambda sigma8, Omega_m: (sigma8*Omega_m**0.25 if (Omega_m&gt;0) else 0)'
+    latex: \sigma_8 \Omega_\mathrm{m}^{0.25}
+  s8omegamp5:
+    derived: 'lambda sigma8, Omega_m: (sigma8*Omega_m**0.5 if (Omega_m&gt;0) else 0)'
+    latex: \sigma_8 \Omega_\mathrm{m}^{0.5}
+  sigma8:
+    latex: \sigma_8
+  theta_s_100:
+    latex: 100\theta_\mathrm{s}
+    prior:
+      max: 10
+      min: 0.5
+    proposal: 0.0002
+    ref:
+      dist: norm
+      loc: 1.0416
+      scale: 0.0004
+theory:
+  classy:
+    path: /home/users/u103677/iDM/
+    extra_args:
+      N_ncdm: 1
+      N_ur: 2.0328
+      tol_initial_Omega_r: 0.001
+      gauge: newtonian
+      P_k_max_h/Mpc: 1.0
+      non linear: halofit
+output: 
+  /project/home/p201176/cobaya_mcmc_fast_Run1_Planck_2018_LCDM
+<e>[/code]</e></CODE>
+
+<HR><s>[hr]</s><e>[/hr]</e></HR>
+
+Then, a post-processing run, where some likelihoods are added with the following YAML-file:
+<CODE><s>[code]</s><i>
+</i>output: 
+  /project/home/p201176/cobaya_mcmc_fast_Run1_Planck_2018_LCDM
+post:
+  suffix: SN_BAO
+  add:
+    likelihood:
+      H0.riess2020:
+      bao.desi_dr2:
+      sn.pantheonplus:
+<e>[/code]</e></CODE>
+
+<HR><s>[hr]</s><e>[/hr]</e></HR>
+
+But this lead to a cascade of errors:<br/>
+First, it complained that P_k_max_h/Mpc was not used by CLASS.<br/>
+Therefore, I removed the theory code and added it again without this setting:
+<CODE><s>[code]</s><i>
+</i>  remove:
+    theory:
+      classy:
+        extra_args:
+          P_k_max_1/Mpc:
+  add:
+    theory:
+      classy:
+        path: /home/users/u103677/iDM/
+        extra_args:
+          N_ncdm: 1
+          N_ur: 2.0328
+          tol_initial_Omega_r: 0.001
+          gauge: newtonian
+          non linear: halofit<e>[/code]</e></CODE>
+This removed the error about P_k_max, yet informed me that z_reio and tau_reio cannot be both specified. The Code Help Assistant told me to remove one and specify it as derived and dropped. This let me proceed and served me a similar message about Omega_m and Omega_cdm being incompatible. Removing and adding Omega_m ad dropped and derived fixed this error, but yielded that Omega_Lambda, Omega_scf, and Omega_fld cannot be all specified. I fear the approach is fundamentally wrong and think if I continue to remove and add parameters, I will end up with the entire list of parameters.
+<CODE><s>[code]</s><i>
+</i>  remove:
+    theory:
+      classy:
+        extra_args:
+          P_k_max_1/Mpc:
+    params:
+      z_reio:
+      Omega_m:
+      Omega_Lambda:
+  add:
+    params:
+      z_reio:
+        drop: true
+        derived: true
+      Omega_m:
+        drop: true
+        derived: true
+      Omega_Lambda:
+        drop: true
+        derived: true<e>[/code]</e></CODE>
+<HR><s>[hr]</s><e>[/hr]</e></HR>
+I am wondering now: what is the correct approach to start from a Planck-only run and extend it into a Planck+others run?<br/>
+I appreciate your help. Thank you for your time.<br/>
+Cheers,<br/>
+Kay</r>

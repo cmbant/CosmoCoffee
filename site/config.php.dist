@@ -1,0 +1,43 @@
+<?php
+// Copy to config.php (gitignored) and fill in. Paths are absolute or relative to this file.
+$var = __DIR__ . '/var';
+return [
+    'site_db' => $var . '/site.db',
+    'arxiv_db' => __DIR__ . '/../data/arxiv.db',   // production: the existing arxiv.db (written by bin/arxiv_cron.php)
+    'arxiv_db_immutable' => false,                   // true only for a read-only dev copy nobody writes
+    'ratelimit_db' => $var . '/ratelimit.db',
+    'var_dir' => $var,                               // cache/, logs/, twig/, backups/
+    'files_dir' => __DIR__ . '/../data/files',       // legacy attachments + per-user files (copied from the old site); new uploads too
+    'base_url' => 'https://cosmocoffee.info',
+    'secret' => 'CHANGE-ME-64-random-bytes',         // php -r 'echo bin2hex(random_bytes(32));'
+    'debug' => false,
+    'request_log' => true,
+    'ads_key' => '',                                 // NASA ADS API token for /bibtex
+    'max_upload' => 4 * 1024 * 1024,                 // stored attachment size limit
+    'max_image_upload' => 16 * 1024 * 1024,          // images accepted up to this, then scaled to <= 2000 px
+    'mail_transport' => 'smtp',
+    'smtp' => [
+        'host' => 'cosmocoffee.mail.pairserver.com',
+        'port' => 465,
+        'secure' => 'ssl',                           // implicit TLS (SMTPS)
+        'username' => '',
+        'password' => '',
+        'from' => 'coffeepot@cosmocoffee.info',
+        'from_name' => 'CosmoCoffee',
+        'verify_peer' => true,
+    ],
+    // bucket => [max hits, window seconds]
+    'rate_limits' => [
+        'login_ip' => [10, 600],
+        'login_user' => [10, 600],
+        'register' => [5, 3600],
+        'reset' => [5, 3600],
+        'reset_user' => [3, 3600],
+        'anon_render' => [60, 60],
+        'search' => [30, 60],
+        'post' => [10, 600],
+        'preview' => [120, 600],
+        'upload' => [30, 3600],
+        'bibtex_anon' => [10, 3600],
+    ],
+];

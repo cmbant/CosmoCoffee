@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% set title = tag ? 'BibTeX for ' ~ tag : 'BibTeX lookup' %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="get" action="/bibtex" class="inline-form">
+  <label>arXiv number <input type="text" name="arxiv" value="{{ tag }}" size="18" maxlength="60" required></label> <button type="submit">Get BibTeX</button>
+</form>
+{% if error is defined %}<p class="error">{{ error }}</p>{% endif %}
+{% if result is defined and result %}
+  {% if result.best %}<h2>Best (INSPIRE with journal details from ADS)</h2><pre class="bib" id="bib-best">{{ result.best }}</pre><button type="button" data-copy="bib-best">Copy</button>{% endif %}
+  <h2><a href="https://inspirehep.net/api/arxiv/{{ tag }}?format=bibtex">INSPIRE</a></h2>
+  {% if result.inspire %}<pre class="bib" id="bib-inspire">{{ result.inspire }}</pre><button type="button" data-copy="bib-inspire">Copy</button>{% else %}<p>Not found on INSPIRE.</p>{% endif %}
+  {% if result.inspire_macros %}<h2>INSPIRE (journal macros)</h2><pre class="bib" id="bib-macros">{{ result.inspire_macros }}</pre><button type="button" data-copy="bib-macros">Copy</button>{% endif %}
+  {% if result.ads %}<h2><a href="{{ result.ads_url }}">ADS</a></h2><pre class="bib" id="bib-ads">{{ result.ads }}</pre><button type="button" data-copy="bib-ads">Copy</button>{% endif %}
+{% endif %}
+<p class="small">Modified BibTeX styles for including arXiv eprint references are available <a href="https://arxiv.org/hypertex/bibstyles">here</a>; see also <a href="/topic/304">this post</a>.</p>
+{% endblock %}

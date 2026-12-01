@@ -1,0 +1,31 @@
+{% extends 'base.html.twig' %}
+{% import 'macros.html.twig' as m %}
+{% set title = "Everyone's bookmarks" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<nav class="subnav">Most popular:
+  <a href="/bookmarks/all?top=1" rel="nofollow" {% if top == 1 %}class="current"{% endif %}>month</a>
+  <a href="/bookmarks/all?top=3" rel="nofollow" {% if top == 3 %}class="current"{% endif %}>quarter</a>
+  <a href="/bookmarks/all?top=12" rel="nofollow" {% if top == 12 %}class="current"{% endif %}>year</a>
+  <a href="/bookmarks/all" rel="nofollow" {% if not top %}class="current"{% endif %}>most recent papers</a>
+</nav>
+{% for b in items %}
+<article class="bookmark" id="{{ b.arxiv_tag }}">
+  <div class="paper-meta">
+    <span class="date">{{ b.paper_date }}</span>
+    <a class="tag" href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a>
+    <span class="count" title="Number of bookmarks">{{ b.ac }} ★</span>
+    <a href="https://arxiv.org/pdf/{{ b.arxiv_tag }}">PDF</a>
+    {% set on = bookmarked[b.arxiv_tag] is defined %}
+    <form method="post" action="{{ on ? '/bookmarks/delete' : '/bookmarks/add' }}" class="inline bookmark-form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.arxiv_tag }}">
+      <input type="hidden" name="return" value="{{ page_url('/bookmarks/all', page, params) }}#{{ b.arxiv_tag }}">
+      <button type="submit" class="bookmark-btn{{ on ? ' on' : '' }}" aria-pressed="{{ on ? 'true' : 'false' }}">{{ on ? '★ Bookmarked' : '☆ Bookmark' }}</button>
+    </form>
+  </div>
+  <div class="paper-title math-ok">{{ b.title }}</div>
+  <div class="authors">{{ b.authors }}</div>
+</article>
+{% endfor %}
+{{ m.pager('/bookmarks/all', page, pages, params) }}
+{% endblock %}
