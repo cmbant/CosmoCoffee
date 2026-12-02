@@ -33,7 +33,6 @@ final class Routes
         $r->get('/arxiv/search', [$arxiv, 'search']);
         $r->get('/arxiv/month/{month}', [$arxiv, 'month']);
         $r->get('/arxiv/{date:\d{4}-\d{2}-\d{2}}', [$arxiv, 'date']);
-        $r->get('/discuss/start/{tag:.+}', [$paper, 'start']);
         $r->get('/discuss/{tag:.+}', [$paper, 'discuss']);
         $r->get('/bibtex', [$paper, 'bibtex']);
         $r->get('/help-assistant', [$paper, 'helpAssistant']);
@@ -125,7 +124,6 @@ final class Routes
         $r->get('/arxivref.php', [$paper, 'arxivref']);
         $r->get('/arxivjump.pl', [$paper, 'arxivjump']);
         $r->get('/arxivref.pl', [$paper, 'legacyArxivrefPl']);
-        $r->get('/arxiv_start.pl', [$paper, 'legacyStart']);
         $r->get('/bibtex.php', [$legacy, 'bibtex']);
         $r->get('/bookmark.php', [$legacy, 'bookmark']);
         $r->get('/journalclub.php', [$legacy, 'journalclub']);

@@ -34,7 +34,6 @@
     <a class="tag" href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a>
     <a href="https://arxiv.org/pdf/{{ b.arxiv_tag }}">PDF</a>
     <a href="/bibtex?arxiv={{ b.arxiv_tag }}" rel="nofollow">BibTeX</a>
-    <a href="/discuss/{{ b.arxiv_tag }}" rel="nofollow">Discuss</a>
     {% if b.club_id and b.club_name %}<span class="club-label">Shared with {{ b.club_short ?: b.club_name }}</span>{% endif %}
   </div>
   <div class="paper-title math-ok">{{ b.title ?: '(title not available)' }}</div>

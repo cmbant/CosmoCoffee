@@ -52,6 +52,9 @@ final class Csrf
             return false;
         }
         $origin = $r->header('origin');
+        if ($origin === 'null' && $site !== 'same-origin') {
+            return false; // opaque origin (sandboxed frame, cross-origin redirect chain, data: URL)
+        }
         if ($origin !== '' && $origin !== 'null') {
             $host = parse_url($origin, PHP_URL_HOST);
             $port = parse_url($origin, PHP_URL_PORT);

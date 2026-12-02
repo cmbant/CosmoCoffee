@@ -41,7 +41,8 @@ final class ForumService
         if ($s->isStaff()) {
             return true;
         }
-        return $s->loggedIn() && (int) $post['author_id'] === $s->id() && (int) $topic['locked'] === 0;
+        return $s->loggedIn() && (int) $post['author_id'] === $s->id() && (int) $topic['locked'] === 0
+            && (int) $post['visible'] === 1 && (int) $topic['visible'] === 1;
     }
 
     /** SQL fragment restricting forums to those readable by $s (alias f). */
@@ -145,7 +146,7 @@ final class ForumService
     {
         $db = $this->db();
         $db->tx(function () use ($db, $post, $subject, $body, $attachmentIds, $editorId) {
-            $this->claimAttachments((int) $post['id'], (int) $post['topic_id'], (int) $post['author_id'], $attachmentIds);
+            $this->claimAttachments((int) $post['id'], (int) $post['topic_id'], $editorId, $attachmentIds);
             // Attachments removed in the editor become orphans (deleted by daily_cron after 2 days).
             $keep = array_values(array_unique(array_map('intval', $attachmentIds))) ?: [0];
             $db->run('UPDATE attachments SET post_id = 0, topic_id = 0, filetime = ? WHERE post_id = ? AND id NOT IN (' . Database::placeholders(count($keep)) . ')',

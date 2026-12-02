@@ -28,7 +28,7 @@ final class FeedController extends Controller
         foreach ($topics as $t) {
             $x .= '<entry><title>' . $e($t['forum'] . ': ' . $t['title']) . '</title>'
                 . '<link href="' . $base . '/topic/' . $t['id'] . '"/><id>' . $base . '/topic/' . $t['id'] . '</id>'
-                . '<published>' . gmdate('c', (int) $t['created']) . '</published><updated>' . gmdate('c', (int) $t['created']) . '</updated>'
+                . '<published>' . gmdate('c', (int) $t['created']) . '</published><updated>' . gmdate('c', (int) ($t['last_post_time'] ?: $t['created'])) . '</updated>'
                 . '<author><name>' . $e((string) $t['author_name']) . '</name></author>'
                 . '<summary>' . $e(ForumService::publicExcerpt((string) $t['body_source'], 500)) . '</summary></entry>';
         }

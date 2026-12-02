@@ -119,10 +119,14 @@ final class ImageResizer
 
     private static function orient(\GdImage $im, int $o): \GdImage
     {
-        if ($o === 2 || $o === 4 || $o === 5 || $o === 7) {
-            imageflip($im, $o === 4 ? IMG_FLIP_VERTICAL : IMG_FLIP_HORIZONTAL);
+        // EXIF: 2 mirror H, 3 rot 180, 4 mirror V, 5 transpose, 6 rot 90 CW, 7 transverse, 8 rot 90 CCW.
+        // imagerotate() turns counter-clockwise, so "90 CW" is 270.
+        if ($o === 2 || $o === 7) {
+            imageflip($im, IMG_FLIP_HORIZONTAL);
+        } elseif ($o === 4 || $o === 5) {
+            imageflip($im, IMG_FLIP_VERTICAL);
         }
-        $angle = match ($o) { 3, 4 => 180, 5, 6 => 270, 7, 8 => 90, default => 0 };
+        $angle = match ($o) { 3 => 180, 5, 6, 7 => 270, 8 => 90, default => 0 };
         if ($angle !== 0) {
             $r = imagerotate($im, $angle, 0);
             if ($r !== false) {

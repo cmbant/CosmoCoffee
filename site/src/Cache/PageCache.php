@@ -29,7 +29,7 @@ final class PageCache
         return $this->dir . '/pages/' . substr($h, 0, 2) . '/' . $h;
     }
 
-    /** @return array{type:string,body:string,age:int}|null */
+    /** @return array{type:string,body:string,age:int,ttl:int}|null */
     public function get(string $key, int $now): ?array
     {
         $f = $this->file($key);
@@ -45,7 +45,8 @@ final class PageCache
         if (!is_array($meta) || ($meta['expires'] ?? 0) < $now) {
             return null;
         }
-        return ['type' => (string) $meta['type'], 'body' => substr($raw, $nl + 1), 'age' => max(0, $now - (int) $meta['created'])];
+        return ['type' => (string) $meta['type'], 'body' => substr($raw, $nl + 1), 'age' => max(0, $now - (int) $meta['created']),
+            'ttl' => max(0, (int) $meta['expires'] - $now)];
     }
 
     public function put(string $key, string $type, string $body, int $ttl, int $now): void

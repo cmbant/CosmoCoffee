@@ -16,10 +16,28 @@ final class KeywordMatcher
     public readonly string $match;
     public readonly string $neg;
 
-    /** @param list<string> $keywords */
-    public function __construct(array $keywords)
+    /**
+     * @param list<string> $keywords regex-fragment keywords (legacy syntax)
+     * @param ?string $literal when set, ignore $keywords and match this plain text instead
+     */
+    public function __construct(array $keywords, ?string $literal = null)
     {
+        if ($literal !== null) {
+            $term = trim((string) preg_replace('/\s+/u', ' ', $literal));
+            $this->match = $term === '' ? '' : '#' . str_replace(' ', '\\s+', preg_quote($term, '#')) . '#isu';
+            $this->neg = '';
+            return;
+        }
         [$this->match, $this->neg] = self::matchStrings($keywords);
+    }
+
+    /**
+     * Matcher for a plain-text search term (/arxiv/search): case-insensitive substring, no regex or
+     * "-negation" syntax, so queries such as "-ray", "C++" or "$H_0$" behave literally.
+     */
+    public static function literal(string $term): self
+    {
+        return new self([], $term);
     }
 
     /**

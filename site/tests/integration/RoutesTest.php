@@ -165,9 +165,8 @@ final class RoutesTest extends AppTestCase
             ['/app.php/feed', '/feed'],
             ['/posting.php?mode=reply&t=5', '/topic/5/reply'],
             ['/posting.php?mode=post&f=11', '/forum/11/new'],
-            ['/posting.php?mode=post&f=2&subject=2607.19471', '/discuss/start/2607.19471'],
+            ['/posting.php?mode=post&f=2&subject=2607.19471', '/discuss/2607.19471'],
             ['/arxivjump.pl?r=2607.19471', '/discuss/2607.19471'],
-            ['/arxiv_start.pl?2607.19471', '/discuss/start/2607.19471'],
             ['/adm/index.php', '/admin'],
         ];
     }
@@ -188,7 +187,7 @@ final class RoutesTest extends AppTestCase
         $this->assertRedirect("/topic/$t", $this->get("/viewtopic.php?f=11&t=$t&view=unread"), 301);
         $p = (int) $this->db()->value('SELECT id FROM posts WHERE topic_id = ? ORDER BY created DESC LIMIT 1', [$t]);
         $this->assertRedirect("/topic/$t#p$p", $this->get("/viewtopic.php?p=$p#p$p"), 301);
-        $this->assertRedirect("/topic/$t#p$p", $this->get("/post/$p"), 301);
+        $this->assertRedirect("/topic/$t#p$p", $this->get("/post/$p"), 302);
     }
 
     public function testGoneUrls(): void

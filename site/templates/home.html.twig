@@ -3,7 +3,7 @@
 {% block content %}
 <div class="home-grid">
   <section class="home-main">
-    <h1>CosmoCoffee</h1>
+    <h1 class="visually-hidden">CosmoCoffee</h1>
     <p class="home-arxiv"><a class="button" href="/arxiv">ArXiv New &rarr;</a>
       <span class="small">Latest listing {{ arxiv_date|date('l j F Y') }}{% if me %}, filtered by your categories and keywords{% else %}. <a href="/login" rel="nofollow">Log in</a> to filter by your own keywords, bookmark papers and join journal clubs{% endif %}.</span></p>
     {% for f in recent %}

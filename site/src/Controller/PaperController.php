@@ -9,12 +9,12 @@ use Cosmo\Http\Request;
 use Cosmo\Http\Response;
 
 /**
- * Paper helpers: /discuss/{id} (topic or arXiv), "start discussion", BibTeX lookup, arXiv redirects.
- * Ports of arxivref.php, arxiv_start.pl, arxivjump.pl, arxivref.pl, bibtex.php.
+ * Paper helpers: /discuss/{id} (archived topic or arXiv), BibTeX lookup, arXiv redirects.
+ * Ports of arxivref.php, arxivjump.pl, arxivref.pl, bibtex.php. Paper discussion (forum 2) is read-only.
  */
 final class PaperController extends Controller
 {
-    /** Forum that holds paper-discussion topics. */
+    /** Archived (read-only) forum that holds the old paper-discussion topics. */
     public const PAPER_FORUM = 2;
 
     /** /discuss/{tag}: existing discussion topic, otherwise the arXiv abstract page. */
@@ -35,20 +35,6 @@ final class PaperController extends Controller
         return $this->redirect('https://arxiv.org/abs/' . $tag, 302);
     }
 
-    /** Start a discussion: existing topic or a new-topic form in the paper forum (legacy arxiv_start.pl). */
-    public function start(Request $r, array $p): Response
-    {
-        $tag = ArxivRepository::normaliseTag((string) $p['tag']);
-        if ($tag === '') {
-            $this->notFound();
-        }
-        $topic = $this->app->db()->value('SELECT MIN(t.id) FROM topics t JOIN papers p ON p.id = t.paper_id WHERE p.arxiv_tag = ? AND t.visible = 1', [$tag]);
-        if ($topic !== null) {
-            return $this->redirect('/topic/' . $topic, 302);
-        }
-        $this->requireUser($r);
-        return $this->redirect('/forum/' . self::PAPER_FORUM . '/new?paper=' . rawurlencode($tag), 302);
-    }
 
     /** Legacy /arxivref.php?a=X | abs=X | file=X */
     public function arxivref(Request $r): Response
@@ -80,21 +66,10 @@ final class PaperController extends Controller
         if (preg_match('#^[0-9v]{3,}$#', $ref)) {
             return $this->redirect('/discuss/astro-ph/' . $ref, 302);
         }
-        return $this->redirect('https://arxiv.org/a/?searchtype=author&query=' . rawurlencode($ref), 302);
+        return $this->redirect('https://arxiv.org/search/?searchtype=author&query=' . rawurlencode($ref), 302);
         // (arXiv's old /find/ author-search URLs no longer exist.)
     }
 
-    /** Legacy perl scripts take the id as the raw query string: /arxiv_start.pl?1234.5678 */
-    public function legacyStart(Request $r): Response
-    {
-        $q = (string) ($r->server['QUERY_STRING'] ?? (string) array_key_first($r->query));
-        $q = urldecode($q);
-        $tag = ArxivRepository::normaliseTag($q);
-        if ($tag === '') {
-            return $this->redirect('/forums', 301);
-        }
-        return $this->redirect('/discuss/start/' . $tag, 301);
-    }
 
     public function legacyArxivrefPl(Request $r): Response
     {

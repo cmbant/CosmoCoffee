@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 // Shared bootstrap for CLI scripts: loads config (--config=path, $COSMO_CONFIG, config.php, else config.dev.php).
 require dirname(__DIR__) . '/vendor/autoload.php';
+date_default_timezone_set('UTC');
 
 function cosmo_cli_config(array $argv): array
 {

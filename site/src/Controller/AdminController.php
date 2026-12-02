@@ -43,9 +43,17 @@ final class AdminController extends Controller
             $where[] = 'status = ?';
             $params[] = $status;
         }
+        $per = 100;
+        $cond = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $total = (int) $this->app->db()->value('SELECT COUNT(*) FROM users' . $cond, $params);
+        $pages = max(1, (int) ceil($total / $per));
+        $page = min(max(1, $r->qInt('page')), $pages);
         $users = $this->app->db()->all('SELECT id, username, email, status, inactive_reason, role, registered, last_visit, post_count FROM users'
-            . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY registered DESC LIMIT 200', $params);
-        return $this->render($r, 'admin/users.html.twig', ['users' => $users, 'q' => $q, 'status' => $status, 'noindex' => true]);
+            . $cond . ' ORDER BY registered DESC, id DESC LIMIT ' . $per . ' OFFSET ' . (($page - 1) * $per), $params);
+        return $this->render($r, 'admin/users.html.twig', [
+            'users' => $users, 'q' => $q, 'status' => $status, 'noindex' => true,
+            'page' => $page, 'pages' => $pages, 'total' => $total, 'params' => array_filter(['q' => $q, 'status' => $status]),
+        ]);
     }
 
     public function updateUser(Request $r, array $p): Response
@@ -76,10 +84,12 @@ final class AdminController extends Controller
                 }
                 $db->run("UPDATE users SET status = 'banned' WHERE id = ?", [$id]);
                 $db->run('DELETE FROM login_tokens WHERE user_id = ?', [$id]);
+                $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$id]);
                 break;
             case 'deactivate':
                 $db->run("UPDATE users SET status = 'inactive', inactive_reason = 3 WHERE id = ?", [$id]);
                 $db->run('DELETE FROM login_tokens WHERE user_id = ?', [$id]);
+                $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$id]);
                 break;
             case 'role':
                 $role = $r->p('role');

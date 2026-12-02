@@ -59,7 +59,6 @@ final class PhpbbImporter
 
     /** Forums shown in navigation; other forums are imported read-only (except paper discussions). */
     public const NAV_FORUMS = [11 => 1, 8 => 2, 9 => 3];
-    public const PAPER_FORUM = 2;
 
     public function __construct(private PDO $my, private string $migrations)
     {
@@ -214,7 +213,7 @@ final class PhpbbImporter
             $this->db->run('INSERT INTO forums (id, name, description, description_html, position, in_nav, access, readonly) VALUES (?,?,?,?,?,?,?,?)', [
                 $id, html_entity_decode((string) $f['forum_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8'), $desc, $this->renderer->render($desc),
                 self::NAV_FORUMS[$id] ?? 100 + (int) $f['left_id'], isset(self::NAV_FORUMS[$id]) ? 1 : 0, $access,
-                isset(self::NAV_FORUMS[$id]) || $id === self::PAPER_FORUM ? 0 : 1,
+                isset(self::NAV_FORUMS[$id]) ? 0 : 1,
             ]);
             $this->stats['forums'] = ($this->stats['forums'] ?? 0) + 1;
         }
@@ -381,8 +380,8 @@ final class PhpbbImporter
         $this->db->exec('UPDATE topics SET reply_count = MAX(0, (SELECT COUNT(*) FROM posts WHERE topic_id = topics.id AND visible = 1) - 1)');
         $this->db->exec('UPDATE forums SET
             topic_count = (SELECT COUNT(*) FROM topics WHERE forum_id = forums.id AND visible = 1),
-            post_count = (SELECT COUNT(*) FROM posts WHERE forum_id = forums.id AND visible = 1),
-            last_post_id = COALESCE((SELECT MAX(id) FROM posts WHERE forum_id = forums.id AND visible = 1), 0)');
+            post_count = (SELECT COUNT(*) FROM posts p JOIN topics t ON t.id = p.topic_id WHERE p.forum_id = forums.id AND p.visible = 1 AND t.visible = 1),
+            last_post_id = COALESCE((SELECT MAX(p.id) FROM posts p JOIN topics t ON t.id = p.topic_id WHERE p.forum_id = forums.id AND p.visible = 1 AND t.visible = 1), 0)');
     }
 
     // ------------------------------------------------------------------ --verify

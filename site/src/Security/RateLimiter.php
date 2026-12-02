@@ -72,8 +72,16 @@ final class RateLimiter
     /** Over-limit counters in the last $seconds, for the admin page. */
     public function recentBlocks(int $seconds = 86400): array
     {
-        $rows = $this->db()->all('SELECT bucket, key, window, count FROM hits WHERE window >= ? ORDER BY count DESC LIMIT 200',
-            [$this->clock->now() - $seconds]);
-        return array_values(array_filter($rows, fn ($r) => $r['count'] > ($this->limits[$r['bucket']][0] ?? PHP_INT_MAX)));
+        // Filter on each bucket's threshold in SQL so sub-threshold counters can't crowd out the real blocks.
+        $conds = [];
+        $args = [$this->clock->now() - $seconds];
+        foreach ($this->limits as $bucket => $limit) {
+            $conds[] = '(bucket = ? AND count > ?)';
+            array_push($args, $bucket, (int) $limit[0]);
+        }
+        if (!$conds) {
+            return [];
+        }
+        return $this->db()->all('SELECT bucket, key, window, count FROM hits WHERE window >= ? AND (' . implode(' OR ', $conds) . ') ORDER BY count DESC LIMIT 200', $args);
     }
 }

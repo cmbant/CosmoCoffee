@@ -21,7 +21,7 @@
     <button type="button" data-tag="list">List</button>
     <button type="button" data-tag="math">$x$</button>
   </div>
-  <label>Message <textarea name="body" rows="14" id="post-body" required>{{ body }}</textarea></label>
+  <label>Message <textarea name="body" rows="14" id="post-body"{% if post %} data-post="{{ post.id }}"{% endif %} required>{{ body }}</textarea></label>
   <p class="small">BBCode, with maths as <code>$...$</code> or <code>\[...\]</code>. <a href="/help" target="_blank">Formatting help</a>.</p>
   <div id="live-preview" class="post-body math-ok live-preview" hidden></div>
   <fieldset class="attachments-box">

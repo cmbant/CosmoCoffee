@@ -66,7 +66,8 @@ test('register, activate by email, stay logged in across browser restarts', asyn
   await page2.goto('/');
   await expect(page2.locator('.user-link')).toHaveText('E2E Person');
   // Logout is a POST button
-  await page2.click('button:has-text("Log out")');
+  await page2.click('.user-menu summary');
+  await page2.click('.user-menu button:has-text("Log out")');
   await expect(page2.locator('.flash')).toContainText('logged out');
   await expect(page2.locator('a[href="/login"]').first()).toBeVisible();
   await ctx2.close();

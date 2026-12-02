@@ -42,6 +42,9 @@ final class ArxivBookmarkClubTest extends AppTestCase
         $s = $this->get('/arxiv/search?q=dusty+galaxies&from=2026-07-01&to=2026-08-05');
         $this->assertStatus(200, $s);
         $this->assertStringContainsString($this->sampleTag(), $s->body);
+        // Symbols and a leading dash are plain text in this search, not regex/negation syntax.
+        $this->assertStatus(200, $this->get('/arxiv/search?q=' . rawurlencode('-ray') . '&from=2026-07-01&to=2026-08-05'));
+        $this->assertStatus(200, $this->get('/arxiv/search?q=' . rawurlencode('$H_0$') . '&from=2026-07-01&to=2026-08-05'));
     }
 
     public function testProfileKeywordValidation(): void
@@ -50,7 +53,11 @@ final class ArxivBookmarkClubTest extends AppTestCase
         $r = $this->post('/account', ['arxives' => 'hep-th,bogus,astro-ph', 'keywords' => 'string(, inflation']);
         $this->assertStatus(400, $r);
         $this->assertStringContainsString('regular expressions: string(', $r->body);
-        $this->assertRedirect('/account?msg=saved', $this->post('/account', ['arxives' => 'hep-th,bogus,astro-ph', 'keywords' => 'inflation, -review', 'signature' => '[b]Sig[/b] <script>']));
+        $bogus = $this->post('/account', ['arxives' => 'hep-th,bogus,astro-ph', 'keywords' => 'inflation']);
+        $this->assertStatus(400, $bogus);
+        $this->assertStringContainsString('Unknown arXiv categories: bogus', $bogus->body);
+        // A subject class such as astro-ph.CO is accepted as its archive.
+        $this->assertRedirect('/account?msg=saved', $this->post('/account', ['arxives' => 'hep-th,astro-ph.CO', 'keywords' => 'inflation, -review', 'signature' => '[b]Sig[/b] <script>']));
         $p = $this->db()->one('SELECT * FROM user_profile WHERE user_id = 900003');
         $this->assertSame('hep-th,astro-ph', $p['arxives']);
         $this->assertSame('inflation, -review', $p['keywords']);

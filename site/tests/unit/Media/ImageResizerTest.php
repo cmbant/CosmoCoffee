@@ -83,6 +83,39 @@ final class ImageResizerTest extends TestCase
         $this->assertGreaterThan(180, $green(10, 10), 'background');
     }
 
+    /** @return array<string, array{int, string, bool}> EXIF orientation => where the top-left marker ends up */
+    public static function orientations(): array
+    {
+        return [
+            '1 normal' => [1, 'TL', false], '2 mirror H' => [2, 'TR', false], '3 rot 180' => [3, 'BR', false],
+            '4 mirror V' => [4, 'BL', false], '5 transpose' => [5, 'TL', true], '6 rot 90 CW' => [6, 'TR', true],
+            '7 transverse' => [7, 'BR', true], '8 rot 90 CCW' => [8, 'BL', true],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('orientations')]
+    public function testAllExifOrientations(int $o, string $corner, bool $swapped): void
+    {
+        $p = $this->image(1200, 800, 'jpg'); // red marker: left half x top quarter (wide)
+        $this->addExifOrientation($p, $o);
+        $r = (new ImageResizer())->process($p, 'image/jpeg');
+        [$w, $h] = $swapped ? [800, 1200] : [1200, 800];
+        $this->assertSame([$w, $h], [$r['width'], $r['height']]);
+        $im = imagecreatefromjpeg($p);
+        $red = static function (int $x, int $y) use ($im): bool {
+            $c = imagecolorat($im, $x, $y);
+            return (($c >> 16) & 0xFF) > 200 && (($c >> 8) & 0xFF) < 90;
+        };
+        $x = str_ends_with($corner, 'L') ? 5 : $w - 6;
+        $y = str_starts_with($corner, 'T') ? 5 : $h - 6;
+        $this->assertTrue($red($x, $y), "marker corner $corner");
+        // The marker is wide (w/2 x h/4) before orientation, so tall after a 90 degree turn.
+        $inX = str_ends_with($corner, 'L') ? (int) ($w * 0.4) : $w - (int) ($w * 0.4);
+        $inY = str_starts_with($corner, 'T') ? (int) ($h * 0.4) : $h - (int) ($h * 0.4);
+        $this->assertSame($swapped, $red($x, $inY), 'marker extends along the vertical edge only when turned');
+        $this->assertSame(!$swapped, $red($inX, $y), 'marker extends along the horizontal edge only when not turned');
+    }
+
     public function testStaticGifIsConvertedToPngWhenScaled(): void
     {
         $p = $this->image(3000, 300, 'gif');

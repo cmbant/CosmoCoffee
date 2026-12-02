@@ -29,6 +29,12 @@ foreach (glob($var . '/logs/requests-*.tsv') ?: [] as $f) {
         unlink($f);
     }
 }
+// BibTeX lookups cached for a month at most.
+foreach (glob($var . '/cache/bibtex/*.json') ?: [] as $f) {
+    if (filemtime($f) < $now - 30 * 86400) {
+        unlink($f);
+    }
+}
 // Orphan uploads (never attached to a post) older than 2 days.
 foreach ($db->all('SELECT id, physical_filename FROM attachments WHERE post_id = 0 AND filetime < ?', [$now - 2 * 86400]) as $a) {
     @unlink($config['files_dir'] . '/' . basename((string) $a['physical_filename']));
@@ -66,8 +72,16 @@ foreach (glob("$dir/site-*.db.gz") ?: [] as $f) {
 }
 
 // Cloudflare IP ranges (used to trust CF-Connecting-IP).
-$v4 = @file_get_contents('https://www.cloudflare.com/ips-v4', false, stream_context_create(['http' => ['timeout' => 10]]));
-$v6 = @file_get_contents('https://www.cloudflare.com/ips-v6', false, stream_context_create(['http' => ['timeout' => 10]]));
+$fetchUrl = static function (string $url): string|false {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_FOLLOWLOCATION => true]);
+    $out = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    return is_string($out) && $code === 200 ? $out : false;
+};
+$v4 = $fetchUrl('https://www.cloudflare.com/ips-v4');
+$v6 = $fetchUrl('https://www.cloudflare.com/ips-v6');
 if ($v4 && $v6) {
     $lines = array_filter(array_map('trim', explode("\n", $v4 . "\n" . $v6)), static fn ($l) => preg_match('#^[0-9a-f:.]+/\d+$#i', $l));
     if (count($lines) > 5) {

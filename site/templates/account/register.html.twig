@@ -12,7 +12,7 @@
   <label>Email (institutional addresses are activated automatically) <input type="email" name="email" value="{{ form.email|default('') }}" maxlength="100" required autocomplete="email"></label>
   <label>Password (at least 8 characters) <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
   <label>Confirm password <input type="password" name="password_confirm" minlength="8" required autocomplete="new-password"></label>
-  <label class="hp" aria-hidden="true">Leave empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+  <label class="hp" aria-hidden="true">Leave empty <input type="text" name="url_confirm" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></label>
   <label class="check"><input type="checkbox" name="accept_terms" value="1" required> I agree to the terms of use above</label>
   <button type="submit">Register</button>
 </form>

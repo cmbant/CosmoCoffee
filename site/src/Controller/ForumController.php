@@ -129,7 +129,7 @@ final class ForumController extends Controller
             $post['extra_attachments'] = $list ? $renderer->renderUnplacedAttachments($list, $placed) : '';
             $post['can_edit'] = ($s->isStaff() || (int) $forum['readonly'] === 0)
                 && $this->forums()->canEdit($post, $topic, $s);
-            $post['can_delete'] = $s->isStaff() || ((int) $forum['readonly'] === 0
+            $post['can_delete'] = $s->isStaff() || ((int) $forum['readonly'] === 0 && (int) $topic['locked'] === 0
                 && (int) $post['author_id'] === $s->id() && (int) $topic['last_post_id'] === (int) $post['id']);
         }
         unset($post);
@@ -157,7 +157,8 @@ final class ForumController extends Controller
     /** /post/{id} -> the topic page containing it, with #pID anchor. */
     public function post(Request $r, array $p): Response
     {
-        return $this->redirect($this->postUrl((int) $p['id']), 301);
+        // 302: deleting posts shifts page numbers, so the target of a permalink can change.
+        return $this->redirect($this->postUrl((int) $p['id']), 302);
     }
 
     public function postUrl(int $postId): string
@@ -170,7 +171,8 @@ final class ForumController extends Controller
             || !$this->forums()->canRead($post, $s)) {
             $this->notFound();
         }
-        $before = (int) $db->value('SELECT COUNT(*) FROM posts WHERE topic_id = ? AND visible = 1 AND (created < ? OR (created = ? AND id < ?))',
+        $vis = $s->isStaff() ? '' : ' AND visible = 1'; // staff see (and so count) soft-deleted posts too
+        $before = (int) $db->value("SELECT COUNT(*) FROM posts WHERE topic_id = ?$vis AND (created < ? OR (created = ? AND id < ?))",
             [$post['topic_id'], $post['created'], $post['created'], $post['id']]);
         $page = intdiv($before, self::POSTS_PER_PAGE) + 1;
         return '/topic/' . $post['topic_id'] . ($page > 1 ? '?page=' . $page : '') . '#p' . $post['id'];

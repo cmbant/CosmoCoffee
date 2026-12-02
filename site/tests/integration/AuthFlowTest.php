@@ -167,7 +167,7 @@ final class AuthFlowTest extends AppTestCase
     {
         $this->get('/register');
         $form = ['username' => 'Jane Researcher', 'email' => 'jane@physics.example.ac.uk', 'password' => 'a long password',
-                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'website' => ''];
+                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'url_confirm' => ''];
         $form['ts'] = $this->formTs();
         $r = $this->post('/register', $form);
         $this->assertStatus(200, $r);
@@ -186,6 +186,18 @@ final class AuthFlowTest extends AppTestCase
         $this->assertSame('active', $this->db()->value('SELECT status FROM users WHERE id = ?', [$m[1]]));
         $this->assertArrayHasKey('cc_login', $this->jar);
         $this->assertGreaterThan(0, (int) $this->db()->value('SELECT accept_date FROM users WHERE id = ?', [$m[1]]));
+    }
+
+    public function testAdminDeactivationSurvivesAnOldActivationLink(): void
+    {
+        $this->post('/register', ['username' => 'Old Link', 'email' => 'old@physics.example.ac.uk', 'password' => 'a long password',
+            'password_confirm' => 'a long password', 'accept_terms' => '1', 'url_confirm' => '', 'ts' => $this->formTs()]);
+        preg_match('#/activate\?u=(\d+)&k=([\w-]+)#', $this->mail->last()['body'], $m);
+        $this->db()->run("UPDATE users SET inactive_reason = 3 WHERE id = ?", [$m[1]]); // an admin deactivated the account
+        $r = $this->post('/activate', ['u' => $m[1], 'k' => $m[2]]);
+        $this->assertSame('inactive', $this->db()->value('SELECT status FROM users WHERE id = ?', [$m[1]]));
+        $this->assertArrayNotHasKey('cc_login', $this->jar);
+        $this->assertStatus(403, $r);
     }
 
     private function formTs(): string
@@ -220,7 +232,7 @@ final class AuthFlowTest extends AppTestCase
     {
         $base = ['username' => 'Bot Person', 'email' => 'bot@x.ac.uk', 'password' => 'a long password', 'password_confirm' => 'a long password', 'accept_terms' => '1'];
         $this->get('/register');
-        $r = $this->post('/register', $base + ['ts' => $this->formTs(), 'website' => 'http://spam']);
+        $r = $this->post('/register', $base + ['ts' => $this->formTs(), 'url_confirm' => 'http://spam']);
         $this->assertStringContainsString('take a moment', $r->body);
         $page = $this->get('/register');
         preg_match('/name="ts" value="([^"]+)"/', $page->body, $m);

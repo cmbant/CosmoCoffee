@@ -221,6 +221,33 @@ final class ForumTest extends AppTestCase
         $this->assertSame(0, (int) $this->db()->value('SELECT post_id FROM attachments WHERE id = ?', [$ids[4]]));
     }
 
+    public function testEditAndDeleteRules(): void
+    {
+        $this->login();
+        $a = (string) $this->uploadImage('a.png', 20, 20)['id'];
+        $b = (string) $this->uploadImage('b.png', 20, 20)['id'];
+        $r = $this->post('/forum/11/new', ['subject' => 'Rules topic', 'body' => 'first', 'attachments' => [$a, $b]]);
+        $postId = (int) substr((string) $r->header('Location'), 6);
+        $topicId = (int) $this->db()->value('SELECT topic_id FROM posts WHERE id = ?', [$postId]);
+        // Removing one attachment and pressing Preview must not bring it back into the form.
+        $form = $this->post("/post/$postId/edit", ['subject' => 'Rules topic', 'body' => 'first', 'attachments' => [$a], 'preview' => '1']);
+        $this->assertStringContainsString('a.png', $form->body);
+        $this->assertStringNotContainsString('b.png', $form->body);
+        // Staff editing someone else's post can attach files of their own.
+        $this->login('Test Admin');
+        $c = (string) $this->uploadImage('c.png', 20, 20)['id'];
+        $this->post("/post/$postId/edit", ['subject' => 'Rules topic', 'body' => 'first', 'attachments' => [$a, $b, $c]]);
+        $this->assertSame($postId, (int) $this->db()->value('SELECT post_id FROM attachments WHERE id = ?', [$c]));
+        // Authors cannot delete (or edit) in a locked topic, nor edit soft-deleted posts.
+        $this->login();
+        $this->db()->run('UPDATE topics SET locked = 1 WHERE id = ?', [$topicId]);
+        $this->assertStatus(403, $this->post("/post/$postId/delete"));
+        $this->assertStatus(403, $this->get("/post/$postId/edit"));
+        $this->db()->run('UPDATE topics SET locked = 0 WHERE id = ?', [$topicId]);
+        $this->db()->run('UPDATE posts SET visible = 0 WHERE id = ?', [$postId]);
+        $this->assertStatus(403, $this->get("/post/$postId/edit"));
+    }
+
     public function testEmailsHiddenFromAnonymous(): void
     {
         $this->login();
@@ -244,21 +271,20 @@ final class ForumTest extends AppTestCase
         $this->assertStringNotContainsString('/topic/' . $this->db()->value('SELECT id FROM topics WHERE forum_id = 17 LIMIT 1') . '<', $sm->body);
     }
 
-    public function testWatchToggleAndPaperDiscussion(): void
+    public function testWatchToggleAndReadOnlyPaperForum(): void
     {
         $this->login();
-        $r = $this->get('/discuss/start/2607.19471');
-        $this->assertRedirect('/forum/2/new?paper=2607.19471', $r);
-        $form = $this->get('/forum/2/new?paper=2607.19471');
-        $this->assertStringContainsString('[2607.19471] The first dusty galaxies', html_entity_decode($form->body));
-        $r = $this->post('/forum/2/new', ['subject' => '[2607.19471] The first dusty galaxies', 'body' => 'Thoughts?']);
-        $this->assertSame(303, $r->status);
-        $topicId = (int) $this->db()->value('SELECT topic_id FROM posts WHERE id = ?', [(int) substr((string) $r->header('Location'), 6)]);
-        $this->assertNotNull($this->db()->value('SELECT paper_id FROM topics WHERE id = ?', [$topicId]));
-        $this->assertRedirect("/topic/$topicId", $this->get('/discuss/2607.19471'));
-        $arxiv = $this->get('/arxiv/2026-07-23');
+        // The arXiv-paper forum is archived: no new discussions, and the old start URLs are gone.
+        $this->assertSame(404, $this->get('/discuss/start/2607.19471')->status);
+        $this->assertSame(404, $this->get('/arxiv_start.pl?2607.19471')->status);
+        $this->assertSame(403, $this->get('/forum/2/new')->status);
+        $this->assertSame(403, $this->post('/forum/2/new', ['subject' => '[2607.19471] The first dusty galaxies', 'body' => 'Thoughts?'])->status);
+        $this->assertStringNotContainsString('/discuss/start/', $this->get('/arxiv/2026-07-23')->body);
+
+        $topicId = (int) $this->db()->value('SELECT id FROM topics WHERE forum_id = 11 AND visible = 1 LIMIT 1');
+        $this->post("/topic/$topicId/watch", ['watch' => '1']);
+        $this->assertSame(1, (int) $this->db()->value('SELECT COUNT(*) FROM topic_watch WHERE topic_id = ? AND user_id = 900003', [$topicId]));
         $this->post("/topic/$topicId/watch", ['watch' => '0']);
         $this->assertSame(0, (int) $this->db()->value('SELECT COUNT(*) FROM topic_watch WHERE topic_id = ? AND user_id = 900003', [$topicId]));
-        unset($arxiv);
     }
 }

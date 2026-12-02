@@ -114,7 +114,7 @@ final class ArxivController extends Controller
         $title = 'Filtered abstracts for ' . implode(', ', $cats) . ': ' . ($days > 1 ? "$days days to $dateStr" : $dateStr);
 
         // Date navigation: up to 7 later and 7 earlier announcement dates.
-        $nav = array_merge(array_reverse($arxiv->datesAfter($date, 7)), array_slice($arxiv->datesBefore($date, 8), 1));
+        $nav = array_merge(array_reverse($arxiv->datesAfter($date, 7)), $arxiv->datesBefore($date, 8));
         $nav = array_values(array_filter($nav, static fn ($d) => $d <= $latest));
         rsort($nav);
 
@@ -184,16 +184,6 @@ final class ArxivController extends Controller
         return ['bookmarked' => $bookmarked, 'discussions' => $discussions];
     }
 
-    /** Today's matches for the home page (logged-in) or default preview (anonymous). */
-    public function todaysMatches(int $limit): array
-    {
-        $date = $this->latestDate();
-        [$cats, $keys] = $this->preferences();
-        $matcher = new KeywordMatcher($keys);
-        $items = $matcher->filter($this->app->arxiv()->queryNew($date, $date, $cats), false, $cats);
-        return ['date' => $date, 'total' => count($items), 'items' => array_slice($items, 0, $limit), 'cats' => $cats];
-    }
-
     /** /arxiv/search: date range + categories + keyword (logged in; rate limited). */
     public function search(Request $r): Response
     {
@@ -215,8 +205,7 @@ final class ArxivController extends Controller
             if ((strtotime($to) - strtotime($from)) > 366 * 86400) {
                 $from = gmdate('Y-m-d', (int) strtotime($to . ' -366 days'));
             }
-            $keys = [preg_quote($q, '#')];
-            $matcher = new KeywordMatcher($keys);
+            $matcher = KeywordMatcher::literal($q);
             // Pre-filter in SQL with LIKE on the plain term, then score/highlight in PHP.
             $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
             $rows = $this->app->arxiv()->db->all(

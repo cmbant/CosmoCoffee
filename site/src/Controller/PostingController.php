@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Cosmo\Controller;
 
 use Cosmo\Arxiv\ArxivRepository;
-use Cosmo\Arxiv\KeywordMatcher;
 use Cosmo\Forum\ForumService;
 use Cosmo\Http\HttpException;
 use Cosmo\Http\Request;
@@ -42,13 +41,6 @@ final class PostingController extends Controller
         }
         $subject = '';
         $body = '';
-        $paperTag = '';
-        if ($r->isGetLike() && $r->hasQ('paper')) {
-            $paperTag = ArxivRepository::normaliseTag($r->q('paper'));
-            if ($paperTag !== '' && ($paper = $this->app->arxiv()->paper($paperTag))) {
-                $subject = '[' . $paperTag . '] ' . KeywordMatcher::clean((string) $paper['title']);
-            }
-        }
         if ($r->isPost()) {
             $subject = $this->subject($r);
             $body = $this->body($r);
@@ -56,7 +48,7 @@ final class PostingController extends Controller
             $errors = $this->validate($subject, $body, true, $attachments);
             if (!$errors && $r->p('preview') === '' ) {
                 $this->throttle('post', 'u' . $user['id']);
-                $tag = self::paperTagFromSubject($subject);
+                $tag = (int) $forum['id'] === PaperController::PAPER_FORUM ? self::paperTagFromSubject($subject) : '';
                 $paperId = $tag !== '' ? $this->forums()->paperIdFor($tag) : null;
                 [, $postId] = $this->forums()->createTopic($forum, $user, $subject, $body, $attachments, $paperId, $this->app->ip);
                 return $this->redirect('/post/' . $postId);
@@ -143,7 +135,7 @@ final class PostingController extends Controller
         $topic = $db->one('SELECT * FROM topics WHERE id = ?', [$post['topic_id']]);
         $s = $this->app->session;
         // Authors may delete their own post only while it is the last one in the topic; staff always.
-        $own = (int) $forum['readonly'] === 0 && (int) $post['author_id'] === $s->id()
+        $own = (int) $forum['readonly'] === 0 && (int) $topic['locked'] === 0 && (int) $post['author_id'] === $s->id()
             && (int) $topic['last_post_id'] === (int) $post['id'];
         if (!$s->isStaff() && !$own) {
             throw new HttpException(403, 'You cannot delete this post.');
@@ -162,9 +154,18 @@ final class PostingController extends Controller
         $this->throttle('preview', 'u' . $this->app->session->id());
         $body = mb_substr($r->p('body'), 0, self::MAX_BODY);
         $ids = array_map('intval', $r->pArray('attachments'));
+        // When editing, attachments already on the post (possibly another user's) belong in the preview too.
+        $postId = $r->pInt('post_id');
+        if ($postId > 0) {
+            $pp = $this->app->db()->one('SELECT * FROM posts WHERE id = ?', [$postId]);
+            $pt = $pp ? $this->app->db()->one('SELECT * FROM topics WHERE id = ?', [$pp['topic_id']]) : null;
+            if (!$pp || !$pt || !$this->forums()->canEdit($pp, $pt, $this->app->session)) {
+                $postId = 0;
+            }
+        }
         $atts = [];
         if ($ids) {
-            foreach ($this->app->db()->all('SELECT * FROM attachments WHERE id IN (' . implode(',', $ids) . ') AND poster_id = ? ORDER BY id DESC', [$this->app->session->id()]) as $a) {
+            foreach ($this->app->db()->all('SELECT * FROM attachments WHERE id IN (' . implode(',', $ids) . ') AND (poster_id = ? OR (post_id = ? AND post_id > 0)) ORDER BY id DESC', [$this->app->session->id(), $postId]) as $a) {
                 $atts[] = ['id' => (int) $a['id'], 'filename' => $a['real_filename'], 'mimetype' => $a['mimetype'], 'filesize' => (int) $a['filesize'], 'comment' => $a['comment']];
             }
         }
@@ -228,7 +229,8 @@ final class PostingController extends Controller
         $db = $this->app->db();
         $atts = [];
         $ids = $attachmentIds;
-        if ($post) {
+        if ($post && !$r->isPost()) {
+            // Only on first load: a re-shown form (preview/errors) must keep whatever the user removed.
             $ids = array_merge($ids, array_map('intval', $db->column('SELECT id FROM attachments WHERE post_id = ?', [$post['id']])));
         }
         if ($ids) {
@@ -283,12 +285,9 @@ final class PostingController extends Controller
         return $e;
     }
 
-    /** "[1234.56789] Title" or "[astro-ph/0301001] ..." -> tag (legacy get_arxiv_tag_from_post_subject). */
+    /** "[1234.56789] Title" or "[astro-ph/0301001v2] ..." -> tag without version (legacy get_arxiv_tag_from_post_subject). */
     public static function paperTagFromSubject(string $subject): string
     {
-        if (preg_match('#^\[([a-z][a-zA-Z.\-]{3,}/[0-9v]{6,})\]#i', $subject, $m) || preg_match('#^\[(\d{4}\.\d{4,5})(v\d+)?\]#i', $subject, $m)) {
-            return $m[1];
-        }
-        return '';
+        return preg_match('#^\[([^\]\s]{6,40})\]#', $subject, $m) ? ArxivRepository::normaliseTag($m[1]) : '';
     }
 }

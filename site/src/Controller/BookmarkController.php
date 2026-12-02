@@ -271,7 +271,7 @@ final class BookmarkController extends Controller
             throw new HttpException(403, 'You are not a member of that journal club.');
         }
         $this->app->db()->run('UPDATE bookmarks SET club_id = ? WHERE id = ? AND user_id = ?', [$club, (int) $p['id'], $user['id']]);
-        $tag = (string) $this->app->db()->value('SELECT arxiv_tag FROM bookmarks WHERE id = ?', [(int) $p['id']]);
+        $tag = (string) $this->app->db()->value('SELECT arxiv_tag FROM bookmarks WHERE id = ? AND user_id = ?', [(int) $p['id'], $user['id']]);
         return $this->redirect(self::safeRedirect($r->p('return'), '/bookmarks') . '#' . rawurlencode($tag));
     }
 

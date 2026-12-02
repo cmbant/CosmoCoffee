@@ -97,7 +97,7 @@ final class ClubController extends Controller
             $it['who'] = $who[$it['arxiv_tag']] ?? [];
         }
         unset($it);
-        $emails = $isManager ? implode(';', array_filter(array_map(static fn ($m) => (int) $m['id'] !== $me ? $m['email'] : null, $members))) : '';
+        $emails = $isManager ? implode(',', array_filter(array_map(static fn ($m) => (int) $m['id'] !== $me ? $m['email'] : null, $members))) : '';
         return $this->render($r, 'clubs/show.html.twig', [
             'club' => $club, 'members' => $members, 'is_manager' => $isManager, 'is_member' => $isMember,
             'items' => $items, 'status' => $status, 'sort' => $sort, 'page' => $page, 'pages' => $pages, 'total' => $total,

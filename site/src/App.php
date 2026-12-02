@@ -150,6 +150,7 @@ final class App
                     $hit = $this->pageCache()->get($this->cacheKey($r), $this->clock->now());
                     if ($hit !== null) {
                         $cacheStatus = 'HIT';
+                        $r->attributes['cache_ttl'] = $hit['ttl']; // keeps the CDN's s-maxage in line with what is left
                         $resp = new Response($hit['body'], 200, ['Content-Type' => $hit['type'], 'X-Cache' => 'HIT', 'Age' => (string) $hit['age']]);
                     } else {
                         $cacheStatus = 'MISS';

@@ -140,6 +140,18 @@ final class KeywordMatcherTest extends TestCase
         $this->assertNotNull($m->relevant($row, false, ['astro-ph']));
     }
 
+    public function testLiteralSearchTreatsSymbolsAndLeadingDashLiterally(): void
+    {
+        $row = static fn (string $abs) => ['arxiv_tag' => '1', 'arxiv' => 'astro-ph', 'title' => 'T', 'authors' => 'A', 'abstract' => $abs, 'comments' => ''];
+        foreach (['-ray' => 'bright X-ray sources', 'C++' => 'We use C++ code', '$H_0$' => 'the value of $H_0$ tension', '(2024)' => 'as in (2024) paper'] as $q => $abs) {
+            $out = KeywordMatcher::literal($q)->relevant($row($abs), false, ['astro-ph']);
+            $this->assertNotNull($out, $q);
+            $this->assertNotSame('', $out['abstract_html']);
+        }
+        $this->assertNull(KeywordMatcher::literal('x-ray')->relevant($row('gamma rays'), false, ['astro-ph']));
+        $this->assertNotNull(KeywordMatcher::literal('dark  matter')->relevant($row('Dark matter halos'), false, ['astro-ph']), 'whitespace is flexible');
+    }
+
     public function testInvalidUserRegexIsIgnored(): void
     {
         $this->assertSame(['foo(', '[x'], KeywordMatcher::invalidKeywords(['ok', 'foo(', '[x', 'a#b']));

@@ -1,14 +1,14 @@
 {% macro pager(path, page, pages, params) %}
 {% if pages > 1 %}
 <nav class="pager" aria-label="Pages">
-  {% if page > 1 %}<a rel="prev nofollow" href="{{ page_url(path, page - 1, params) }}">&larr; Newer</a>{% endif %}
+  {% if page > 1 %}<a rel="prev nofollow" href="{{ page_url(path, page - 1, params) }}">&larr; Previous</a>{% endif %}
   {% set lo = max(1, page - 3) %}{% set hi = min(pages, page + 3) %}
   {% if lo > 1 %}<a rel="nofollow" href="{{ page_url(path, 1, params) }}">1</a>{% if lo > 2 %}<span>…</span>{% endif %}{% endif %}
   {% for p in lo..hi %}
     {% if p == page %}<span class="current" aria-current="page">{{ p }}</span>{% else %}<a rel="nofollow" href="{{ page_url(path, p, params) }}">{{ p }}</a>{% endif %}
   {% endfor %}
   {% if hi < pages %}{% if hi < pages - 1 %}<span>…</span>{% endif %}<a rel="nofollow" href="{{ page_url(path, pages, params) }}">{{ pages }}</a>{% endif %}
-  {% if page < pages %}<a rel="next nofollow" href="{{ page_url(path, page + 1, params) }}">Older &rarr;</a>{% endif %}
+  {% if page < pages %}<a rel="next nofollow" href="{{ page_url(path, page + 1, params) }}">Next &rarr;</a>{% endif %}
 </nav>
 {% endif %}
 {% endmacro %}
@@ -24,8 +24,6 @@
     <a href="/bibtex?arxiv={{ item.tag }}" rel="nofollow">BibTeX</a>
     {% if discussions[item.tag] is defined %}
       <a href="/topic/{{ discussions[item.tag] }}" class="discussion">View discussion</a>
-    {% elseif me %}
-      <a href="/discuss/start/{{ item.tag }}" rel="nofollow">Discuss</a>
     {% endif %}
     {% if me %}
       {% set on = bookmarked[item.tag] is defined %}

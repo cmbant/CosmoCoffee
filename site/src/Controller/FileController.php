@@ -92,7 +92,8 @@ final class FileController extends Controller
         $safe = preg_replace('/[^\w.\- ]+/u', '_', $filename) ?: 'file';
         $resp->setHeader('Content-Disposition', ($inline ? 'inline' : 'attachment') . '; filename="' . $safe . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
         $resp->setHeader('Content-Length', (string) filesize($path));
-        $resp->setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+        // `sandbox` would stop the browsers' built-in PDF viewers from loading, so PDFs get the plain policy.
+        $resp->setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" . ($mime === 'application/pdf' ? '' : '; sandbox'));
         if ($this->app->session->loggedIn()) {
             $resp->setHeader('Cache-Control', 'private, max-age=86400');
         } elseif (isset($r->attributes['cache_ttl'])) {

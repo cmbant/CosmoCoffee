@@ -48,7 +48,7 @@ final class LegacyController extends Controller
         if ($t <= 0) {
             $this->notFound();
         }
-        if (!$this->app->db()->value('SELECT 1 FROM topics WHERE id = ?', [$t])) {
+        if (!$this->app->db()->value('SELECT 1 FROM topics WHERE id = ? AND visible = 1', [$t])) {
             $this->notFound();
         }
         return $this->to($forumCtl->topicPageFromStart($t, $r->qInt('start')));
@@ -192,11 +192,11 @@ final class LegacyController extends Controller
             return $this->to('/topic/' . $r->qInt('t') . '/reply');
         }
         if ($mode === 'quote' && $r->qInt('p') > 0) {
-            $t = $this->app->db()->value('SELECT topic_id FROM posts WHERE id = ?', [$r->qInt('p')]);
+            $t = $this->app->db()->value('SELECT topic_id FROM posts WHERE id = ? AND visible = 1', [$r->qInt('p')]);
             return $t ? $this->to('/topic/' . $t . '/reply?quote=' . $r->qInt('p')) : throw HttpException::notFound();
         }
         if ($mode === 'post' && $r->q('subject') !== '' && $r->qInt('f') === PaperController::PAPER_FORUM) {
-            return $this->to('/discuss/start/' . rawurlencode($r->q('subject')));
+            return $this->to('/discuss/' . rawurlencode($r->q('subject')));
         }
         if ($mode === 'post' && $r->qInt('f') > 0) {
             return $this->to('/forum/' . $r->qInt('f') . '/new');

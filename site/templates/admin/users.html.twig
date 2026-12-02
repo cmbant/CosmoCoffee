@@ -1,5 +1,6 @@
 {% extends 'base.html.twig' %}
 {% set title = 'Users' %}
+{% import 'macros.html.twig' as m %}
 {% block content %}
 <h1>Users</h1>
 <form method="get" action="/admin/users" class="inline-form">
@@ -20,8 +21,8 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="status" value="{{ status }}">
       {% if u.status != 'active' %}<button name="action" value="activate" class="small-btn">Activate</button>{% endif %}
       {% if u.status == 'active' %}<button name="action" value="deactivate" class="small-btn">Deactivate</button>{% endif %}
-      {% if u.status != 'banned' %}<button name="action" value="ban" class="small-btn danger">Ban</button>{% endif %}
-      {% if u.status == 'inactive' and u.post_count == 0 %}<button name="action" value="delete" class="small-btn danger">Delete</button>{% endif %}
+      {% if u.status != 'banned' %}<button name="action" value="ban" class="small-btn danger" data-confirm="Ban {{ u.username }}?">Ban</button>{% endif %}
+      {% if u.status == 'inactive' and u.post_count == 0 %}<button name="action" value="delete" class="small-btn danger" data-confirm="Permanently delete {{ u.username }}?">Delete</button>{% endif %}
       <select name="role">{% for r in ['user','moderator','admin'] %}<option {% if r == u.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select><button name="action" value="role" class="small-btn">Set role</button>
     </form>
   </td>
@@ -29,4 +30,6 @@
 {% endfor %}
 </tbody>
 </table>
+<p class="small">{{ total }} user{{ total == 1 ? '' : 's' }}</p>
+{{ m.pager('/admin/users', page, pages, params) }}
 {% endblock %}

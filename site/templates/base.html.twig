@@ -30,9 +30,16 @@
         {% if me %}<a href="/search" rel="nofollow" {% if path == '/search' %}class="active"{% endif %}>Search</a>{% endif %}
         <span class="nav-spacer"></span>
         {% if me %}
-          <a href="/account" rel="nofollow" class="user-link {% if path == '/account' %}active{% endif %}">{{ me.username }}</a>
-          {% if session.isAdmin() %}<a href="/admin" rel="nofollow">Admin</a>{% endif %}
-          <form method="post" action="/logout" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="linklike" type="submit">Log out</button></form>
+          <details class="user-menu">
+            <summary aria-label="Account menu" title="{{ me.username }}"><svg class="user-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span class="user-menu-label">{{ me.username }}</span></summary>
+            <div class="user-menu-panel">
+              <div class="user-link">{{ me.username }}</div>
+              <a href="/account" rel="nofollow" {% if path == '/account' %}class="active"{% endif %}>Profile &amp; settings</a>
+              <a href="/user/{{ me.id }}" rel="nofollow">Public profile</a>
+              {% if session.isAdmin() %}<a href="/admin" rel="nofollow">Admin</a>{% endif %}
+              <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="linklike" type="submit">Log out</button></form>
+            </div>
+          </details>
         {% else %}
           <a href="/login" rel="nofollow">Log in</a>
           <a href="/register" rel="nofollow">Register</a>

@@ -119,7 +119,7 @@ final class AccountController extends Controller
         ];
         $errors = [];
         // Bot traps: honeypot field and minimum fill time (signed timestamp).
-        if ($r->p('website') !== '' || !$this->validFormTime($r->p('ts'))) {
+        if ($r->p('url_confirm') !== '' || !$this->validFormTime($r->p('ts'))) {
             $errors[] = 'Please take a moment to fill in the form and try again.';
         }
         $u = $form['username'];
@@ -222,7 +222,8 @@ final class AccountController extends Controller
             return $this->render($r, 'message.html.twig', ['title' => 'Activation', 'message' => 'This activation link is invalid or has expired. Use "Forgot password" to get a new link.', 'noindex' => true], 400);
         }
         $db = $this->app->db();
-        $db->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ? AND status = 'inactive'", [$uid]);
+        // Never lifts an administrator's deactivation (inactive_reason 3).
+        $db->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ? AND status = 'inactive' AND inactive_reason IN (1, 2, 4)", [$uid]);
         $db->run("DELETE FROM user_tokens WHERE user_id = ? AND purpose = 'activate'", [$uid]);
         $user = $this->app->auth()->activeUser($uid);
         if ($user === null) {
@@ -336,8 +337,11 @@ final class AccountController extends Controller
     public function saveProfile(Request $r): Response
     {
         $user = $this->requireUser($r);
+        // Accept subject classes ("astro-ph.CO") as their archive; anything else unknown is an error, not silently dropped.
+        $wanted = array_values(array_unique(array_map(static fn ($c) => preg_replace('/\.[A-Za-z\-]+$/', '', $c) ?? $c, Settings::toList($r->p('arxives')))));
+        $unknownCats = array_values(array_diff($wanted, ArxivController::CATEGORIES));
         $form = [
-            'arxives' => implode(',', array_values(array_intersect(Settings::toList($r->p('arxives')), ArxivController::CATEGORIES))),
+            'arxives' => implode(',', array_values(array_intersect($wanted, ArxivController::CATEGORIES))),
             'keywords' => implode(', ', Settings::toList(mb_substr($r->p('keywords'), 0, 4000))),
             'interests' => mb_substr(trim($r->p('interests')), 0, 2000),
             'occupation' => mb_substr(trim($r->p('occupation')), 0, 500),
@@ -346,6 +350,9 @@ final class AccountController extends Controller
         ];
         $signature = mb_substr(trim($r->p('signature')), 0, 1000);
         $errors = [];
+        if ($unknownCats) {
+            $errors[] = 'Unknown arXiv categories: ' . implode(', ', $unknownCats) . '. Available: ' . implode(', ', ArxivController::CATEGORIES) . '.';
+        }
         $keys = Settings::toList($form['keywords']);
         $bad = KeywordMatcher::invalidKeywords($keys);
         if ($bad) {

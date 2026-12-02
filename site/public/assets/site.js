@@ -10,6 +10,11 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     // Mobile nav toggle
+    var menu = document.querySelector('.user-menu');
+    if (menu) {
+      document.addEventListener('click', function (e) { if (menu.open && !menu.contains(e.target)) { menu.open = false; } });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
+    }
     var toggle = document.querySelector('.nav-toggle');
     if (toggle) {
       toggle.addEventListener('click', function () {
@@ -30,6 +35,10 @@
     // Confirm dialogs on dangerous forms
     document.querySelectorAll('form[data-confirm]').forEach(function (f) {
       f.addEventListener('submit', function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
+    });
+
+    document.querySelectorAll('button[data-confirm]').forEach(function (b) {
+      b.addEventListener('click', function (e) { if (!confirm(b.dataset.confirm)) e.preventDefault(); });
     });
 
     // Bookmark toggle buttons (arXiv listings, everyone's bookmarks)
@@ -86,6 +95,7 @@
         var fd = new FormData();
         fd.append('_csrf', csrf);
         fd.append('body', ta.value);
+        if (ta.dataset.post) fd.append('post_id', ta.dataset.post);
         attachmentIds().forEach(function (id) { fd.append('attachments[]', id); });
         post('/preview', fd).then(function (r) { return r.ok ? r.text() : ''; }).then(function (html) {
           preview.hidden = !html;
