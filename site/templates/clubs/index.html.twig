@@ -45,7 +45,7 @@
     </details>
   {% else %}
     {% if c.description %}<p>{{ c.description }}</p>{% endif %}
-    <form method="post" action="/club/{{ c.id }}/members/remove" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ me.id }}"><button class="small-btn" type="submit">Leave club</button></form>
+    <form method="post" action="/club/{{ c.id }}/members/remove" class="inline" data-confirm="Leave {{ c.name }}? Your bookmarks are kept but will no longer be shared with the club."><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ me.id }}"><button class="small-btn" type="submit">Leave club</button></form>
   {% endif %}
 </section>
 {% else %}

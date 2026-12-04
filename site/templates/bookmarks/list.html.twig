@@ -65,7 +65,7 @@
     {% endif %}
   </div>
   <div class="paper-title math-ok">{{ b.title ?: '(title not available)' }}</div>
-  <div class="authors">{{ b.authors }}</div>
+  <div class="authors">{{ b.authors|short_authors }}</div>
   {% if b.tags %}<div class="btags">{% for t in b.tags %}<span class="btag">{{ t.tag }}</span>{% endfor %}</div>{% endif %}
   {% if b.note %}<div class="bnote">Note: {{ b.note }}</div>{% endif %}
   {% if own %}

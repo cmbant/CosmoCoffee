@@ -27,8 +27,20 @@ abstract class Controller
             'flash' => $r->q('msg') !== '' ? self::flashMessage($r->q('msg')) : '',
             'assets_version' => $this->app->config['assets_version'] ?? self::assetsVersion(),
             'mathjax' => $vars['mathjax'] ?? false,
+            'clubs_url' => $this->clubsUrl(),
         ];
         return $this->app->view()->render($template, $vars + $base, $status);
+    }
+
+    /** "Journal clubs" nav target: straight to the club when the user belongs to exactly one. */
+    private function clubsUrl(): string
+    {
+        $uid = $this->app->session->id();
+        if (!$uid) {
+            return '/clubs';
+        }
+        $ids = $this->app->db()->all('SELECT club_id FROM club_members WHERE user_id = ? LIMIT 2', [$uid]);
+        return count($ids) === 1 ? '/club/' . (int) $ids[0]['club_id'] : '/clubs';
     }
 
     private static function assetsVersion(): string

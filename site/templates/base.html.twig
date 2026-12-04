@@ -26,7 +26,7 @@
       <div class="nav-row">
         <a href="/arxiv" {% if path starts with '/arxiv' %}class="active"{% endif %}>ArXiv New</a>
         <a href="/bookmarks" rel="nofollow" {% if path starts with '/bookmarks' %}class="active"{% endif %}>Bookmarks</a>
-        <a href="/clubs" rel="nofollow" {% if path starts with '/club' %}class="active"{% endif %}>Journal clubs</a>
+        <a href="{{ clubs_url|default('/clubs') }}" rel="nofollow" {% if path starts with '/club' %}class="active"{% endif %}>Journal clubs</a>
         {% if me %}<a href="/search" rel="nofollow" {% if path == '/search' %}class="active"{% endif %}>Search</a>{% endif %}
         <span class="nav-spacer"></span>
         {% if me %}

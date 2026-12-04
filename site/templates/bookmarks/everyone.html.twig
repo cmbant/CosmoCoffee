@@ -24,7 +24,7 @@
     </form>
   </div>
   <div class="paper-title math-ok">{{ b.title }}</div>
-  <div class="authors">{{ b.authors }}</div>
+  <div class="authors">{{ b.authors|short_authors }}</div>
 </article>
 {% endfor %}
 {{ m.pager('/bookmarks/all', page, pages, params) }}

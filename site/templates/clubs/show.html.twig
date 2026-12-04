@@ -2,7 +2,9 @@
 {% import 'macros.html.twig' as m %}
 {% set title = club.name %}
 {% block content %}
-<h1>{{ club.name }}</h1>
+{% if is_manager %}<h1>{{ club.name }} <a class="small" style="font-weight:normal" href="/clubs#club-{{ club.id }}" rel="nofollow">Manage</a></h1>
+{% else %}{% if me %}<a class="small-btn" style="float:right" href="/clubs" rel="nofollow">My clubs</a>{% endif %}
+<h1>{{ club.name }}</h1>{% endif %}
 {% if club.description %}<p>{{ club.description }}</p>{% endif %}
 <p class="small">Managers: {% for u in members|filter(u => u.manager) %}<a href="/user/{{ u.id }}" rel="nofollow">{{ u.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}<br>
 Members: {% for u in members|filter(u => not u.manager) %}<a href="/user/{{ u.id }}" rel="nofollow">{{ u.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
@@ -34,7 +36,7 @@ Members: {% for u in members|filter(u => not u.manager) %}<a href="/user/{{ u.id
     {% endif %}
   </div>
   <div class="paper-title math-ok">{{ b.title }}</div>
-  <div class="authors">{{ b.authors }}</div>
+  <div class="authors">{{ b.authors|short_authors }}</div>
   <div class="who small">Bookmarked by:
     {% for w in b.who %}{{ w.username }}{% if w.note %} <span class="bnote">[{{ w.note }}]</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
     {% if b.bookdate %}({{ b.bookdate|date_utc('Y-m-d') }}){% endif %}
