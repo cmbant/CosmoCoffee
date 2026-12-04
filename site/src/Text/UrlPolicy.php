@@ -92,6 +92,11 @@ final class UrlPolicy
     /** @return array{url:string, kind:string, scheme:string} */
     private static function selfRelative(string $rel): array
     {
+        // "http://cosmocoffee.info//evil.example/x" has path "//evil.example/x", which a browser would read
+        // as protocol-relative (another host): collapse the leading slashes so it stays on this site.
+        if (str_starts_with($rel, '//')) {
+            $rel = '/' . ltrim($rel, '/');
+        }
         // Legacy: http://cosmocoffee.info/files/X was served by /cosmo_files.php?file=X
         if (str_starts_with($rel, '/files/') && strlen($rel) > 7) {
             $rel = '/cosmo_files.php?file=' . substr($rel, 7);

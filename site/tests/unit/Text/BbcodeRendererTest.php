@@ -45,6 +45,7 @@ final class BbcodeRendererTest extends TestCase
             'url text' => ['[url=https://a.com/x?y=1&z=2]see [b]this[/b][/url]', '<a href="https://a.com/x?y=1&amp;z=2" rel="nofollow ugc noopener">see <b>this</b></a>'],
             'url relative' => ['[url=/viewtopic.php?t=1]x[/url]', '<a href="/viewtopic.php?t=1">x</a>'],
             'url own host normalised' => ['[url=http://cosmocoffee.info/viewtopic.php?t=1#p2]x[/url]', '<a href="/viewtopic.php?t=1#p2">x</a>'],
+            'url own host double slash' => ['[url=http://cosmocoffee.info//evil.example/x]x[/url]', '<a href="/evil.example/x">x</a>'],
             'url own host www https' => ['[url=https://www.cosmocoffee.info/]x[/url]', '<a href="/">x</a>'],
             'url own host bare' => ['[url=https://cosmocoffee.info]x[/url]', '<a href="/">x</a>'],
             'url lookalike host' => ['[url=https://cosmocoffee.info.evil.com/x]x[/url]', '<a href="https://cosmocoffee.info.evil.com/x" rel="nofollow ugc noopener">x</a>'],

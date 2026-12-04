@@ -41,8 +41,30 @@
       b.addEventListener('click', function (e) { if (!confirm(b.dataset.confirm)) e.preventDefault(); });
     });
 
-    // Bookmark toggle buttons (arXiv listings, everyone's bookmarks)
-    document.querySelectorAll('form.bookmark-form').forEach(function (form) {
+    // Bookmark star / "add to <club>" buttons (arXiv listings, everyone's bookmarks): update in place.
+    function syncBookmark(form, on, club) {
+      var box = form.closest('.bm-controls');
+      var forms = box ? box.querySelectorAll('form') : [form];
+      Array.prototype.forEach.call(forms, function (f) {
+        var b = f.querySelector('button');
+        if (f.classList.contains('bookmark-form')) {
+          f.action = on ? '/bookmarks/delete' : '/bookmarks/add';
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          if (b.classList.contains('star')) { b.textContent = on ? '\u2605' : '\u2606'; b.title = on ? 'Remove bookmark' : 'Bookmark'; }
+          else { b.textContent = on ? '\u2605 Bookmarked' : '\u2606 Bookmark'; }
+        } else if (f.classList.contains('club-form')) {
+          var inClub = on && String(club) === b.dataset.club;
+          f.querySelector('input[name=club_id]').value = inClub ? '0' : b.dataset.club;
+          b.classList.toggle('on', inClub);
+          b.setAttribute('aria-pressed', inClub ? 'true' : 'false');
+          b.textContent = (inClub ? '\u2713 ' : 'add to ') + b.dataset.name;
+        }
+      });
+      var more = box && box.querySelector('.bm-more');
+      if (more) { more.hidden = !on; }
+    }
+    document.querySelectorAll('form.bookmark-form, form.club-form').forEach(function (form) {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         var btn = form.querySelector('button');
@@ -50,12 +72,21 @@
         post(form.action, new FormData(form)).then(function (r) { return r.json(); }).then(function (j) {
           btn.disabled = false;
           if (!j.ok) { alert(j.error || 'Could not change bookmark'); return; }
-          var on = !!j.bookmarked;
-          form.action = on ? '/bookmarks/delete' : '/bookmarks/add';
-          btn.classList.toggle('on', on);
-          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-          btn.textContent = on ? '★ Bookmarked' : '☆ Bookmark';
+          syncBookmark(form, !!j.bookmarked, j.club_id || 0);
         }).catch(function () { btn.disabled = false; form.submit(); });
+      });
+    });
+
+    // Bookmark list: [+] opens the note/tags editor in place (without JS the link reloads with ?edit=).
+    document.querySelectorAll('a.bm-toggle').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        var box = document.getElementById(a.dataset.target);
+        if (!box) return;
+        e.preventDefault();
+        box.hidden = !box.hidden;
+        a.textContent = box.hidden ? '+' : '\u2212';
+        a.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+        if (!box.hidden) { var n = box.querySelector('input[name=note]'); if (n) n.focus(); }
       });
     });
 

@@ -42,15 +42,22 @@ final class AccountController extends Controller
         $password = $r->p('password');
         $persistent = $r->p('remember', '') !== '';
         $this->throttle('login_ip', $this->app->ip);
-        $userKey = mb_strtolower($login);
-        if ($login !== '' && ($wait = $this->app->rateLimiter()->blocked('login_user', $userKey)) > 0) {
-            throw new HttpException(429, 'Too many failed logins for this account. Please wait a few minutes, or reset your password.', ['Retry-After' => (string) $wait]);
-        }
         $error = 'Incorrect username/email or password.';
         $users = $login === '' ? [] : $this->app->db()->all(
             'SELECT * FROM users WHERE username_clean = ? OR email_clean = ? ORDER BY last_visit DESC LIMIT 5',
             [self::cleanUsername($login), mb_strtolower($login)]
         );
+        // Throttle per typed name (normalised as the lookup is) and per matched account, so whitespace
+        // variants or switching between username and email don't get a fresh budget.
+        $userKeys = $login === '' ? [] : ['n' . self::cleanUsername($login)];
+        foreach ($users as $u) {
+            $userKeys[] = 'u' . $u['id'];
+        }
+        foreach ($userKeys as $k) {
+            if (($wait = $this->app->rateLimiter()->blocked('login_user', $k)) > 0) {
+                throw new HttpException(429, 'Too many failed logins for this account. Please wait a few minutes, or reset your password.', ['Retry-After' => (string) $wait]);
+            }
+        }
         foreach ($users as $u) {
             $hash = (string) $u['password_hash'];
             if ($hash === '' || !preg_match('/^\$(2[aby]|argon2i?d?|H|P|CP|H\\\\2[ay])\$/', $hash)) {
@@ -61,28 +68,31 @@ final class AccountController extends Controller
                 continue;
             }
             if ($u['status'] === 'banned') {
-                return $this->loginError($r, 'This account has been banned.', $login, $redirect);
+                return $this->loginError($r, 'This account has been banned.', $login, $redirect, $userKeys);
             }
             if ($u['status'] !== 'active') {
                 $msg = (int) $u['inactive_reason'] === 3
                     ? 'Your account is waiting for approval by an administrator.'
                     : 'Your account is not active yet. Please follow the activation link sent by email, or use "Forgot password" to activate it.';
-                return $this->loginError($r, $msg, $login, $redirect);
+                return $this->loginError($r, $msg, $login, $redirect, $userKeys);
             }
             if ($this->app->hasher->needsRehash($hash)) {
                 $this->app->db()->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->app->hasher->hash($password), $u['id']]);
             }
-            $this->app->rateLimiter()->reset('login_user', mb_strtolower($login));
+            foreach ($userKeys as $k) {
+                $this->app->rateLimiter()->reset('login_user', $k);
+            }
             $this->app->auth()->login($this->app->session, $u, $persistent, $r, $this->app->ip);
             return $this->redirect($redirect);
         }
-        return $this->loginError($r, $error, $login, $redirect);
+        return $this->loginError($r, $error, $login, $redirect, $userKeys);
     }
 
-    private function loginError(Request $r, string $error, string $login, string $redirect): Response
+    /** @param list<string> $userKeys login_user throttle keys to charge for this failure */
+    private function loginError(Request $r, string $error, string $login, string $redirect, array $userKeys): Response
     {
-        if ($login !== '') {
-            $this->app->rateLimiter()->hit('login_user', mb_strtolower($login));
+        foreach ($userKeys as $k) {
+            $this->app->rateLimiter()->hit('login_user', $k);
         }
         return $this->anonForm($r, 'account/login.html.twig', ['error' => $error, 'username' => $login, 'redirect' => $redirect], 200);
     }
@@ -187,7 +197,7 @@ final class AccountController extends Controller
         });
     }
 
-    /** VALID_DOMAINS whitelist: patterns with * wildcards matched against the whole address (legacy coffee_validate_email). */
+    /** VALID_DOMAINS whitelist (legacy coffee_validate_email), matched against the address's domain only. */
     public function emailWhitelisted(string $email): bool
     {
         foreach ($this->app->db()->column('SELECT pattern FROM valid_domains') as $p) {
@@ -198,10 +208,46 @@ final class AccountController extends Controller
         return false;
     }
 
+    /**
+     * Legacy patterns are regex-ish ("*mpg.de", "*@*\.ac\...", "*uni...ch": `*` any run, `.` any char,
+     * `\.` a literal dot). They are applied to the domain alone, so a local part such as "iucaa@evil.in"
+     * can no longer satisfy "*iucaa*in", and the wildcards can only stand for domain characters.
+     */
     public static function matchDomainPattern(string $pattern, string $email): bool
     {
-        $re = '/^' . str_replace('\*', '.*?', preg_quote(trim($pattern), '/')) . '$/is';
-        return (bool) preg_match($re, $email);
+        $at = strrpos($email, '@');
+        if ($at === false) {
+            return false;
+        }
+        $domain = strtolower(substr($email, $at + 1));
+        $pattern = trim($pattern);
+        if (($pAt = strrpos($pattern, '@')) !== false) {
+            $pattern = substr($pattern, $pAt + 1);
+        }
+        if ($domain === '' || $pattern === '' || preg_match('/^[a-z0-9.-]+$/', $domain) !== 1) {
+            return false;
+        }
+        $re = '';
+        $i = 0;
+        // Leading "*." / "*\.": the domain itself or any subdomain (legacy "." also matched the "@").
+        if (preg_match('/^\*\\\\?\./', $pattern, $m)) {
+            $re = '(?:[a-z0-9.-]*\.)?';
+            $i = strlen($m[0]);
+        }
+        $n = strlen($pattern);
+        for (; $i < $n; $i++) {
+            $c = $pattern[$i];
+            if ($c === '\\' && $i + 1 < $n) {
+                $re .= preg_quote($pattern[++$i], '/');
+            } elseif ($c === '*') {
+                $re .= '[a-z0-9.-]*';
+            } elseif ($c === '.') {
+                $re .= '[a-z0-9.-]';
+            } else {
+                $re .= preg_quote($c, '/');
+            }
+        }
+        return preg_match('/^' . $re . '$/i', $domain) === 1;
     }
 
     public function activateForm(Request $r): Response

@@ -6,6 +6,7 @@ namespace Cosmo\Tests\integration;
 use Cosmo\Auth\LoginTokens;
 use Cosmo\Http\Response;
 use Cosmo\Tests\AppTestCase;
+use Cosmo\Controller\AccountController;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 final class AuthFlowTest extends AppTestCase
@@ -345,5 +346,33 @@ final class AuthFlowTest extends AppTestCase
         $r = $this->login('Test User', self::PASSWORD);
         $this->assertStatus(429, $r);
         $this->assertNotNull($r->header('Retry-After'));
+    }
+
+    public function testPerAccountLoginLimitCoversNameVariants(): void
+    {
+        $this->configOverrides = ['rate_limits' => ['login_user' => [3, 600]]];
+        $this->newApp();
+        $email = (string) $this->db()->value("SELECT email FROM users WHERE username = 'Test User'");
+        foreach (['Test User', "Test   User", "test\tuser"] as $variant) {
+            $this->assertSame(200, $this->login($variant, 'wrong')->status);
+        }
+        // Same account via its email address: already locked.
+        $this->assertStatus(429, $this->login(strtoupper($email), self::PASSWORD));
+    }
+
+    public function testDomainPatternsMatchTheDomainOnly(): void
+    {
+        $m = [AccountController::class, 'matchDomainPattern'];
+        $this->assertTrue($m('*iucaa*in', 'x@iucaa.ernet.in'));
+        $this->assertFalse($m('*iucaa*in', 'iucaa@evil.in'));
+        $this->assertFalse($m('*.eth*.ch', 'a.eth@evil.ch'));
+        $this->assertTrue($m('*.eth*.ch', 'a@phys.ethz.ch'));
+        $this->assertTrue($m('*@*\\.ac\\...', 'a@sussex.ac.uk'));
+        $this->assertFalse($m('*@*\\.ac\\...', 'a@evil.ac.com'));
+        $this->assertTrue($m('*uni...ch', 'a@unige.ch'));
+        $this->assertTrue($m('*.cern.ch', 'a@cern.ch'));
+        $this->assertFalse($m('*.cern.ch', 'a@evilcern.ch'));
+        $this->assertFalse($m('*edu', 'edu@example.com'));
+        $this->assertTrue($m('*edu', 'a@x.edu'));
     }
 }

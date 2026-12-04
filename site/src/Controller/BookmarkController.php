@@ -62,6 +62,18 @@ final class BookmarkController extends Controller
         }
         $total = (int) $db->value("SELECT COUNT(*) FROM bookmarks b WHERE $where", $params);
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        // ?edit=TAG (the [+] link, or "note, tags, club" from an arXiv listing): open that bookmark's editor,
+        // on whichever page of the current listing holds it.
+        $editTag = $own && $r->hasQ('edit') ? ArxivRepository::normaliseTag($r->q('edit')) : '';
+        if ($editTag !== '' && !$r->hasQ('page')) {
+            $b = $db->one("SELECT b.id, b.paper_date, b.bookmarked_at FROM bookmarks b WHERE $where AND b.arxiv_tag = ?", [...$params, $editTag]);
+            if ($b !== null) {
+                $col = $sort === 'added' ? 'bookmarked_at' : 'paper_date';
+                $before = (int) $db->value("SELECT COUNT(*) FROM bookmarks b WHERE $where AND (b.$col > ? OR (b.$col = ? AND b.id > ?))",
+                    [...$params, $b[$col], $b[$col], $b['id']]);
+                $page = intdiv($before, self::PER_PAGE) + 1;
+            }
+        }
         if ($page > $pages) {
             $this->notFound();
         }
@@ -101,6 +113,7 @@ final class BookmarkController extends Controller
             'pages' => $pages,
             'total' => $total,
             'my_clubs' => $myClubs,
+            'edit_tag' => $editTag,
             'list_path' => $own ? '/bookmarks' : '/bookmarks/user/' . $userId,
             'params' => array_filter(['tag' => $tagFilter, 'sort' => $sort === 'added' ? 'added' : '']),
             'noindex' => true,
@@ -222,9 +235,19 @@ final class BookmarkController extends Controller
         if ($paper === null) {
             return $this->actionResult($r, $ajax, false, "Paper $tag is not in the arXiv new-papers database (only papers announced in the categories we import can be bookmarked).");
         }
-        $this->app->db()->run('INSERT INTO bookmarks (user_id, arxiv_tag, bookmarked_at, paper_date) VALUES (?,?,?,?) ON CONFLICT(user_id, arxiv_tag) DO NOTHING',
+        $db = $this->app->db();
+        $club = $r->p('club_id') === '' ? null : $r->pInt('club_id');
+        if ($club !== null && $club > 0 && !$db->value('SELECT 1 FROM club_members WHERE club_id = ? AND user_id = ?', [$club, $user['id']])) {
+            throw new HttpException(403, 'You are not a member of that journal club.');
+        }
+        $db->run('INSERT INTO bookmarks (user_id, arxiv_tag, bookmarked_at, paper_date) VALUES (?,?,?,?) ON CONFLICT(user_id, arxiv_tag) DO NOTHING',
             [$user['id'], $tag, $this->app->clock->now(), (string) $paper['date']]);
-        return $this->actionResult($r, $ajax, true, '', '/bookmarks?msg=bookmarked#' . rawurlencode($tag), ['bookmarked' => true]);
+        if ($club !== null) {
+            // "add to <club>" on an arXiv listing: bookmark and share in one step (0 unshares, keeping the bookmark).
+            $db->run('UPDATE bookmarks SET club_id = ? WHERE user_id = ? AND arxiv_tag = ?', [max(0, $club), $user['id'], $tag]);
+        }
+        $clubId = (int) $db->value('SELECT club_id FROM bookmarks WHERE user_id = ? AND arxiv_tag = ?', [$user['id'], $tag]);
+        return $this->actionResult($r, $ajax, true, '', '/bookmarks?msg=bookmarked#' . rawurlencode($tag), ['bookmarked' => true, 'club_id' => $clubId]);
     }
 
     public function delete(Request $r): Response
@@ -232,7 +255,7 @@ final class BookmarkController extends Controller
         $user = $this->requireUser($r);
         $tag = $r->p('tag');
         $this->app->db()->run('DELETE FROM bookmarks WHERE user_id = ? AND arxiv_tag = ?', [$user['id'], $tag]);
-        return $this->actionResult($r, $r->header('x-requested-with') === 'fetch', true, '', '/bookmarks', ['bookmarked' => false]);
+        return $this->actionResult($r, $r->header('x-requested-with') === 'fetch', true, '', '/bookmarks', ['bookmarked' => false, 'club_id' => 0]);
     }
 
     public function edit(Request $r, array $p): Response

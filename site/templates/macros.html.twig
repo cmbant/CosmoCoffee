@@ -14,7 +14,7 @@
 {% endmacro %}
 
 {# A paper from the arXiv listing (KeywordMatcher output: *_html fields are already escaped/highlighted). #}
-{% macro paper(item, me, csrf, bookmarked, discussions, replace, return) %}
+{% macro paper(item, me, csrf, bookmarked, discussions, replace, return, clubs = []) %}
 <article class="paper" id="{{ item.tag }}">
   <h3 class="paper-title"><span class="math-ok">{{ item.title_html|raw }}</span></h3>
   <div class="paper-meta">
@@ -27,11 +27,24 @@
     {% endif %}
     {% if me %}
       {% set on = bookmarked[item.tag] is defined %}
+      {% set shared = on ? bookmarked[item.tag] : 0 %}
+      <span class="bm-controls">
       <form method="post" action="{{ on ? '/bookmarks/delete' : '/bookmarks/add' }}" class="inline bookmark-form">
         <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ item.tag }}">
         <input type="hidden" name="return" value="{{ return }}#{{ item.tag }}">
-        <button type="submit" class="bookmark-btn{{ on ? ' on' : '' }}" aria-pressed="{{ on ? 'true' : 'false' }}">{{ on ? '★ Bookmarked' : '☆ Bookmark' }}</button>
+        <button type="submit" class="bookmark-btn star{{ on ? ' on' : '' }}" aria-pressed="{{ on ? 'true' : 'false' }}" title="{{ on ? 'Remove bookmark' : 'Bookmark' }}" aria-label="Bookmark {{ item.tag }}">{{ on ? '★' : '☆' }}</button>
       </form>
+      {% for c in clubs %}
+      {% set inclub = shared == c.id %}
+      <form method="post" action="/bookmarks/add" class="inline club-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ item.tag }}">
+        <input type="hidden" name="club_id" value="{{ inclub ? 0 : c.id }}"><input type="hidden" name="return" value="{{ return }}#{{ item.tag }}">
+        <button type="submit" class="small-btn club-btn{{ inclub ? ' on' : '' }}" data-club="{{ c.id }}" data-name="{{ c.shortname ?: c.name }}" aria-pressed="{{ inclub ? 'true' : 'false' }}"
+          title="{{ inclub ? 'Shared with ' ~ c.name ~ ' (click to unshare)' : 'Bookmark and share with ' ~ c.name }}">{{ inclub ? '✓ ' : 'add to ' }}{{ c.shortname ?: c.name }}</button>
+      </form>
+      {% endfor %}
+      <a href="/bookmarks?edit={{ item.tag|url_encode }}#{{ item.tag }}" class="bm-more small" rel="nofollow"{% if not on %} hidden{% endif %}>+ note, tags</a>
+      </span>
     {% endif %}
   </div>
   <div class="authors">{{ item.authors_html|raw }}</div>

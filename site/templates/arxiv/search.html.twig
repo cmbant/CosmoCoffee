@@ -18,7 +18,7 @@
   <p class="small">{{ results|length }} result{{ results|length == 1 ? '' : 's' }}{% if truncated %} (first 500 listings only; narrow the dates){% endif %}.</p>
   {% for item in results %}
     <p class="small">{{ item.date }}</p>
-    {{ m.paper(item, me, csrf, bookmarked, discussions, false, '/arxiv/search') }}
+    {{ m.paper(item, me, csrf, bookmarked, discussions, false, '/arxiv/search', my_clubs) }}
   {% endfor %}
 {% endif %}
 {% endblock %}

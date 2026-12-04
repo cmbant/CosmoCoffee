@@ -74,7 +74,7 @@ final class ArxivBookmarkClubTest extends AppTestCase
         // AJAX add
         $r = $this->post('/bookmarks/add', ['tag' => "arXiv:{$tag}v2"], ['X-Requested-With' => 'fetch']);
         $this->assertStatus(200, $r);
-        $this->assertSame(['ok' => true, 'error' => '', 'bookmarked' => true], json_decode($r->body, true));
+        $this->assertSame(['ok' => true, 'error' => '', 'bookmarked' => true, 'club_id' => 0], json_decode($r->body, true));
         $b = $this->db()->one('SELECT * FROM bookmarks WHERE user_id = 900003 AND arxiv_tag = ?', [$tag]);
         $this->assertSame('2026-07-23', $b['paper_date']);
         // duplicate add is a no-op
@@ -129,6 +129,41 @@ final class ArxivBookmarkClubTest extends AppTestCase
         $this->assertStatus(200, $this->get('/bookmarks'));
         $this->assertStatus(404, $this->get('/bookmarks?page=50'));
         $this->assertStatus(404, $this->get('/bookmarks/all?top=7'));
+    }
+
+    public function testAddToClubBookmarksAndSharesInOneStep(): void
+    {
+        $this->login(); // member of Test Club 900001
+        $tag = $this->sampleTag();
+        $this->db()->run('DELETE FROM bookmarks WHERE user_id = 900003 AND arxiv_tag = ?', [$tag]);
+        $this->post('/bookmarks/add', ['tag' => $tag, 'club_id' => '900001']);
+        $this->assertSame(900001, (int) $this->db()->value('SELECT club_id FROM bookmarks WHERE user_id = 900003 AND arxiv_tag = ?', [$tag]));
+        $this->post('/bookmarks/add', ['tag' => $tag]); // plain star: leaves the club share alone
+        $this->assertSame(900001, (int) $this->db()->value('SELECT club_id FROM bookmarks WHERE user_id = 900003 AND arxiv_tag = ?', [$tag]));
+        $this->post('/bookmarks/add', ['tag' => $tag, 'club_id' => '0']); // unshare, keep bookmark
+        $this->assertSame(0, (int) $this->db()->value('SELECT club_id FROM bookmarks WHERE user_id = 900003 AND arxiv_tag = ?', [$tag]));
+        $this->assertStatus(403, $this->post('/bookmarks/add', ['tag' => $tag, 'club_id' => '999999']));
+    }
+
+    public function testEditLinkOpensEditorOnTheRightPage(): void
+    {
+        $this->login();
+        for ($i = 1; $i <= 60; $i++) {
+            $this->db()->run('INSERT INTO bookmarks (user_id, arxiv_tag, bookmarked_at, paper_date) VALUES (900003, ?, ?, ?)',
+                [sprintf('1001.%04d', $i), 1000 + $i, sprintf('2010-01-%02d', 1 + intdiv($i, 3))]);
+        }
+        $oldest = '1001.0001'; // earliest paper date: on the last page of the listing
+        $r = $this->get('/bookmarks?edit=' . $oldest);
+        $this->assertStatus(200, $r);
+        $this->assertMatchesRegularExpression('~<article class="bookmark" id="' . preg_quote($oldest, '~') . '">~', $r->body);
+        $this->assertMatchesRegularExpression('~<div class="bm-edit" id="bm-edit-\d+">~', $r->body, 'editor open (not hidden)');
+        $this->assertSame(1, substr_count($r->body, 'class="bm-edit" id="bm-edit-') - substr_count($r->body, '" hidden>'));
+        // Without ?edit= every editor starts hidden, and the entry has remove / club / [+] controls in its header.
+        $r = $this->get('/bookmarks');
+        $this->assertDoesNotMatchRegularExpression('~<div class="bm-edit" id="bm-edit-\d+">~', $r->body);
+        $this->assertStringContainsString('class="small-btn bm-remove"', $r->body);
+        $this->assertStringContainsString('class="small-btn bm-toggle"', $r->body);
+        $this->assertStringContainsString('<span class="bm-club">', $r->body);
     }
 
     public function testClubWorkflow(): void

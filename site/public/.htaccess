@@ -14,6 +14,10 @@ RedirectMatch 404 (^|/)(vendor|node_modules|var|backups|src|templates|migrations
 <IfModule mod_rewrite.c>
     RewriteEngine on
 
+    # Let's Encrypt HTTP-01 challenges must be served as-is over plain HTTP on every
+    # hostname (incl. www), so never redirect or route them.
+    RewriteRule ^\.well-known/acme-challenge/ - [L]
+
     # Force HTTPS and non-www in one step (production only; skipped on the dev vhost).
     <IfDefine !COSMO_DEV>
         RewriteCond %{HTTPS} off [OR]

@@ -161,19 +161,20 @@ final class ArxivController extends Controller
     }
 
     /**
-     * Per-paper extras: is it bookmarked by me, does a discussion topic exist.
+     * Per-paper extras: is it bookmarked by me (and shared with which of my clubs), does a discussion topic exist.
      * @param list<string> $tags
      */
     public function annotations(array $tags): array
     {
         $bookmarked = [];
         $discussions = [];
+        $clubs = $this->app->session->loggedIn() ? (new BookmarkController($this->app))->myClubs() : [];
         if ($tags) {
             $db = $this->app->db();
             $ph = Database::placeholders(count($tags));
             if ($this->app->session->loggedIn()) {
-                foreach ($db->column("SELECT arxiv_tag FROM bookmarks WHERE user_id = ? AND arxiv_tag IN ($ph)", [$this->app->session->id(), ...$tags]) as $t) {
-                    $bookmarked[(string) $t] = true;
+                foreach ($db->all("SELECT arxiv_tag, club_id FROM bookmarks WHERE user_id = ? AND arxiv_tag IN ($ph)", [$this->app->session->id(), ...$tags]) as $row) {
+                    $bookmarked[(string) $row['arxiv_tag']] = (int) $row['club_id']; // tag => club shared with (0: none)
                 }
             }
             foreach ($db->all("SELECT p.arxiv_tag, MIN(t.id) AS topic_id FROM papers p JOIN topics t ON t.paper_id = p.id AND t.visible = 1
@@ -181,7 +182,7 @@ final class ArxivController extends Controller
                 $discussions[(string) $row['arxiv_tag']] = (int) $row['topic_id'];
             }
         }
-        return ['bookmarked' => $bookmarked, 'discussions' => $discussions];
+        return ['bookmarked' => $bookmarked, 'discussions' => $discussions, 'my_clubs' => $clubs];
     }
 
     /** /arxiv/search: date range + categories + keyword (logged in; rate limited). */

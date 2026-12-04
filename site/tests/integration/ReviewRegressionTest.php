@@ -104,6 +104,26 @@ final class ReviewRegressionTest extends AppTestCase
         }
     }
 
+    public function testBogusCookiesDoNotBypassCacheOrRenderLimit(): void
+    {
+        $this->configOverrides = ['rate_limits' => ['anon_render' => [3, 60]]];
+        $this->newApp();
+        $this->assertSame('MISS', $this->get('/forums')->header('X-Cache'));
+        foreach (['cc_login' => 'bogus:token', \Cosmo\Auth\Authenticator::LEGACY_PREFIX . '_sid' => 'x'] as $name => $value) {
+            $this->jar = [$name => $value];
+            $r = $this->get('/forums');
+            $this->assertSame('HIT', $r->header('X-Cache'), $name);
+            $this->assertStringContainsString('no-store', (string) $r->header('Cache-Control'));
+            $this->assertNotEmpty($r->cookies, 'bad cookie is cleared');
+        }
+        $statuses = [];
+        for ($i = 0; $i < 4; $i++) {
+            $this->jar = ['cc_login' => 'bogus:token'];
+            $statuses[] = $this->get('/forums?page=' . (10 + $i))->status;
+        }
+        $this->assertContains(429, $statuses);
+    }
+
     public function testBookmarkReplacementOnlyPaper(): void
     {
         $tag = (string) $this->app->arxiv()->db->value('SELECT arxiv_tag FROM ARXIV_REPLACE WHERE arxiv_tag NOT IN (SELECT arxiv_tag FROM ARXIV_NEW) LIMIT 1');

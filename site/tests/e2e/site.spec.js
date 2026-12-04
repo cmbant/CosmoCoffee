@@ -113,15 +113,34 @@ test('arXiv listing with keywords, bookmark toggle, notes and tags', async ({ pa
   const first = page.locator('article.paper').first();
   const tag = await first.getAttribute('id');
   const btn = first.locator('.bookmark-btn');
-  await expect(btn).toHaveText('☆ Bookmark');
+  await expect(btn).toHaveText('☆');
   await btn.click();
-  await expect(btn).toHaveText('★ Bookmarked');
+  await expect(btn).toHaveText('★');
+  await expect(first.locator('.bm-more')).toBeVisible();
   await page.reload();
-  await expect(page.locator(`article[id="${tag}"] .bookmark-btn`)).toHaveText('★ Bookmarked');
+  await expect(page.locator(`article[id="${tag}"] .bookmark-btn`)).toHaveText('★');
 
+  // "add to <club>" on another paper bookmarks and shares it in one step
+  const second = page.locator('article.paper').nth(1);
+  const tag2 = await second.getAttribute('id');
+  await expect(second.locator('.bookmark-btn')).toHaveText('☆');
+  await second.locator('.club-btn').first().click();
+  await expect(second.locator('.club-btn').first()).toHaveText(/^✓ /);
+  await expect(second.locator('.bookmark-btn')).toHaveText('★');
+  await page.reload();
+  await expect(page.locator(`article[id="${tag2}"] .club-btn`).first()).toHaveText(/^✓ /);
+  await page.locator(`article[id="${tag2}"] .bookmark-btn`).click(); // unbookmark: club share goes too
+  await expect(page.locator(`article[id="${tag2}"] .club-btn`).first()).toHaveText(/^add to /);
+  await expect(page.locator(`article[id="${tag2}"] .bm-more`)).toBeHidden();
+
+  // "+ note, tags, club" opens the bookmark list with this paper's editor open
+  await page.locator(`article[id="${tag}"] .bm-more`).click();
+  const bm = page.locator(`article.bookmark[id="${tag}"]`);
+  await expect(bm.locator('.bm-edit')).toBeVisible();
+  await expect(bm.locator('.bm-club')).toBeVisible();
   await page.goto('/bookmarks?sort=added');
-  const bm = page.locator(`article[id="${tag}"]`);
-  await bm.locator('summary').click();
+  await expect(bm.locator('.bm-edit')).toBeHidden();
+  await bm.locator('.bm-toggle').click();
   await bm.locator('input[name=note]').fill('Check figure 3');
   await bm.locator('input[name=new_tag]').fill('dust');
   await bm.locator('button:has-text("Save")').click();
@@ -132,8 +151,8 @@ test('arXiv listing with keywords, bookmark toggle, notes and tags', async ({ pa
   await shot(page, 'bookmarks');
   // Unbookmark from the bookmark list
   await page.goto('/bookmarks?sort=added');
-  await page.locator(`article[id="${tag}"] summary`).click();
-  await page.locator(`article[id="${tag}"] button:has-text("Remove bookmark")`).click();
+  page.once('dialog', (d) => d.accept());
+  await page.locator(`article[id="${tag}"] .bm-remove`).click();
   await expect(page.locator(`article[id="${tag}"]`)).toHaveCount(0);
 });
 

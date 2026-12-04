@@ -28,24 +28,51 @@
 
 {% set ret = page_url(list_path, page, params) %}
 {% for b in items %}
+{% set editing = own and edit_tag == b.arxiv_tag %}
 <article class="bookmark" id="{{ b.arxiv_tag }}">
   <div class="paper-meta">
     <span class="date">{{ b.paper_date }}</span>
     <a class="tag" href="https://arxiv.org/abs/{{ b.arxiv_tag }}">{{ b.arxiv_tag }}</a>
+    {% if own %}
+    <form method="post" action="/bookmarks/delete" class="inline"{% if b.note or b.tags %} data-confirm="Remove bookmark {{ b.arxiv_tag }} and its note/tags?"{% endif %}>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.arxiv_tag }}"><input type="hidden" name="return" value="{{ ret }}">
+      <button type="submit" class="small-btn bm-remove" title="Remove bookmark" aria-label="Remove bookmark {{ b.arxiv_tag }}">✕</button>
+    </form>
+    {% endif %}
     <a href="https://arxiv.org/pdf/{{ b.arxiv_tag }}">PDF</a>
     <a href="/bibtex?arxiv={{ b.arxiv_tag }}" rel="nofollow">BibTeX</a>
-    {% if b.club_id and b.club_name %}<span class="club-label">Shared with {{ b.club_short ?: b.club_name }}</span>{% endif %}
+    {% if own and my_clubs %}
+      <span class="bm-club">Club:
+      {% if b.club_id and b.club_name %}
+        <span class="club-label">{{ b.club_short ?: b.club_name }}</span>
+        <form method="post" action="/bookmarks/{{ b.id }}/club" class="inline">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}"><input type="hidden" name="club_id" value="0">
+          <button type="submit" class="small-btn" title="Remove from {{ b.club_name }}">Clear</button>
+        </form>
+      {% else %}
+        {% for c in my_clubs %}
+        <form method="post" action="/bookmarks/{{ b.id }}/club" class="inline">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}"><input type="hidden" name="club_id" value="{{ c.id }}">
+          <button type="submit" class="small-btn" title="Share with {{ c.name }}">add to {{ c.shortname ?: c.name }}</button>
+        </form>
+        {% endfor %}
+      {% endif %}
+      </span>
+    {% elseif b.club_id and b.club_name %}<span class="club-label">Shared with {{ b.club_short ?: b.club_name }}</span>{% endif %}
+    {% if own %}
+    <a href="{{ page_url(list_path, page, params|merge({'edit': b.arxiv_tag})) }}#{{ b.arxiv_tag }}" class="small-btn bm-toggle" rel="nofollow"
+       data-target="bm-edit-{{ b.id }}" aria-controls="bm-edit-{{ b.id }}" aria-expanded="{{ editing ? 'true' : 'false' }}" title="Edit note and tags">{{ editing ? '−' : '+' }}</a>
+    {% endif %}
   </div>
   <div class="paper-title math-ok">{{ b.title ?: '(title not available)' }}</div>
   <div class="authors">{{ b.authors }}</div>
   {% if b.tags %}<div class="btags">{% for t in b.tags %}<span class="btag">{{ t.tag }}</span>{% endfor %}</div>{% endif %}
   {% if b.note %}<div class="bnote">Note: {{ b.note }}</div>{% endif %}
   {% if own %}
-  <details class="bm-edit">
-    <summary>Edit note, tags, club</summary>
+  <div class="bm-edit" id="bm-edit-{{ b.id }}"{% if not editing %} hidden{% endif %}>
     <form method="post" action="/bookmarks/{{ b.id }}" class="stack-form">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}">
-      <label>Note <input type="text" name="note" value="{{ b.note }}" maxlength="255"></label>
+      <label>Note <input type="text" name="note" value="{{ b.note }}" maxlength="255"{% if editing %} autofocus{% endif %}></label>
       {% if tags %}
       <fieldset><legend>Tags</legend>
         {% set mine = b.tags|map(t => t.id) %}
@@ -58,18 +85,7 @@
       <label>New tag <input type="text" name="new_tag" maxlength="30"></label>
       <button type="submit">Save</button>
     </form>
-    {% if my_clubs %}
-    <form method="post" action="/bookmarks/{{ b.id }}/club" class="inline-form">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="return" value="{{ ret }}">
-      <label>Share with club <select name="club_id"><option value="0">(none)</option>{% for c in my_clubs %}<option value="{{ c.id }}" {% if c.id == b.club_id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
-      <button type="submit">Set</button>
-    </form>
-    {% endif %}
-    <form method="post" action="/bookmarks/delete" class="inline-form">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tag" value="{{ b.arxiv_tag }}"><input type="hidden" name="return" value="{{ ret }}">
-      <button type="submit" class="danger">Remove bookmark</button>
-    </form>
-  </details>
+  </div>
   {% endif %}
 </article>
 {% else %}

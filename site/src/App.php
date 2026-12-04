@@ -145,8 +145,13 @@ final class App
             $resp = $this->preRoute($r);
             if ($resp === null) {
                 $anonymous = $this->isAnonymousRequest($r);
-                // Fast path: cached anonymous page, no database touched.
-                if ($anonymous && $r->isGetLike()) {
+                if (!$anonymous) {
+                    // Resolve cookies up front: an invalid/expired cookie must not buy an uncached, unthrottled render.
+                    $this->session = $this->auth()->resolve($r, $this->ip);
+                    $r->attributes['auth_resolved'] = true;
+                }
+                // Fast path: cached anonymous page, no database touched (for genuinely cookie-less requests).
+                if (!$this->session->loggedIn() && $r->isGetLike()) {
                     $hit = $this->pageCache()->get($this->cacheKey($r), $this->clock->now());
                     if ($hit !== null) {
                         $cacheStatus = 'HIT';
@@ -221,7 +226,7 @@ final class App
     {
         $match = $this->router()->match($r->method, $r->path);
         $r->attributes['route'] = $match['route'];
-        if (!$this->isAnonymousRequest($r)) {
+        if (!$this->isAnonymousRequest($r) && empty($r->attributes['auth_resolved'])) {
             $this->session = $this->auth()->resolve($r, $this->ip);
         }
         if ($r->isPost() && empty($r->attributes['csrf_exempt'])) {
