@@ -4,8 +4,7 @@
 {% block content %}
 <p class="crumbs"><a href="/forums">Forums</a> › <a href="/forum/{{ forum.id }}">{{ forum.name }}</a></p>
 <h1>{{ topic.title }}{% if topic.locked %} <span class="badge">locked</span>{% endif %}{% if not topic.visible %} <span class="badge danger">deleted</span>{% endif %}{% if expired %} <span class="badge danger">expired</span>{% endif %}</h1>
-{% if manages and topic.show_until %}<p class="note">{% if expired %}Shown until {{ topic.show_until|date('j M Y') }}: only you and the moderators can still see this topic.{% else %}This topic will be shown until {{ topic.show_until|date('j M Y') }}.{% endif %}
-{% if topic.locked and not session.isStaff() %}It is locked, so only a moderator can change the date.{% else %}<a href="/post/{{ topic.first_post_id }}/edit" rel="nofollow">Change the date</a>{% endif %}</p>{% endif %}
+{% if manages and topic.show_until %}<p class="note">{% if expired %}Shown until {{ topic.show_until|date('j M Y') }}: only you and the moderators can still see this topic.{% else %}This topic will be shown until {{ topic.show_until|date('j M Y') }}.{% endif %} {% if topic.locked and not session.isStaff() %}It is locked, so only a moderator can change the date.{% else %}<a href="/post/{{ topic.first_post_id }}/edit" rel="nofollow">Change the date</a>{% endif %}</p>{% endif %}
 {% if paper %}<p class="small">Discussion of <a href="https://arxiv.org/abs/{{ paper.arxiv_tag }}">arXiv:{{ paper.arxiv_tag }}</a>{% if me %} · <a href="/bibtex?arxiv={{ paper.arxiv_tag }}" rel="nofollow">BibTeX</a>{% endif %}</p>{% endif %}
 <div class="actions">
   {% if can_reply %}<a class="button" href="/topic/{{ topic.id }}/reply" rel="nofollow">Reply</a>{% endif %}

@@ -48,6 +48,8 @@ final class ForumService
 
     /** Forums whose topics can have a "Show until" date (jobs, conferences and meetings). */
     public const SHOW_UNTIL_FORUMS = [8, 9];
+    /** ...and those where the date is compulsory (jobs). */
+    public const SHOW_UNTIL_REQUIRED = [8];
 
     /** Today's date (UTC), as compared with topics.show_until. */
     public function today(): string

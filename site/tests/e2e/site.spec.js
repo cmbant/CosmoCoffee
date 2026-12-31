@@ -212,11 +212,20 @@ test('job topic with a "Show until" date', async ({ page }) => {
   await page.goto('/forum/8/new');
   await page.fill('input[name=subject]', 'E2E postdoc');
   await page.fill('#post-body', 'Apply now');
+  await page.click('button[type=submit]:has-text("Submit")'); // the browser insists on a date
+  await expect(page).toHaveURL(/forum\/8\/new/);
+  await expect(page.locator('input[name=show_until]:invalid')).toHaveCount(1);
   const date = new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
   await page.fill('input[name=show_until]', date);
   await shot(page, 'job-form');
   await page.click('button[type=submit]:has-text("Preview")');
   await expect(page.locator('input[name=show_until]')).toHaveValue(date);
+  // one preview only, and typing updates it
+  await page.fill('#post-body', 'Apply [b]soon[/b]');
+  await expect(page.locator('.preview-box b')).toHaveText('soon');
+  await expect(page.locator('#live-preview')).toHaveCount(1);
+  await expect(page.locator('.recent-posts')).toHaveCount(0);
+  await shot(page, 'job-preview');
   await page.click('button[type=submit]:has-text("Submit")');
   await expect(page.locator('p.note')).toContainText('will be shown until');
   await page.goto('/forum/11/new');

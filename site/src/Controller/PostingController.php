@@ -46,7 +46,7 @@ final class PostingController extends Controller
             $body = $this->body($r);
             $attachments = array_map('intval', $r->pArray('attachments'));
             $showUntil = $this->showUntil($r, $forum) ?? '';
-            $errors = [...$this->validate($subject, $body, true, $attachments), ...$this->validateShowUntil($showUntil)];
+            $errors = [...$this->validate($subject, $body, true, $attachments), ...$this->validateShowUntil($showUntil, $forum)];
             if (!$errors && $r->p('preview') === '' ) {
                 $this->throttle('post', 'u' . $user['id']);
                 $tag = (int) $forum['id'] === PaperController::PAPER_FORUM ? self::paperTagFromSubject($subject) : '';
@@ -121,7 +121,7 @@ final class PostingController extends Controller
             $existing = (int) $db->value('SELECT COUNT(*) FROM attachments WHERE post_id = ?', [$post['id']]);
             $showUntil = $isFirst ? $this->showUntil($r, $forum) : null; // null: not on the form, leave unchanged
             $errors = [...$this->validate($subject, $body, $isFirst, $attachments, max(self::MAX_ATTACHMENTS, $existing)),
-                ...$this->validateShowUntil($showUntil ?? '', (string) $topic['show_until'])];
+                ...($showUntil === null ? [] : $this->validateShowUntil($showUntil, $forum, (string) $topic['show_until']))];
             if (!$errors && $r->p('preview') === '') {
                 $this->forums()->edit($post, $subject !== '' ? $subject : (string) $post['subject'], $body, $attachments, (int) $user['id'], $showUntil);
                 return $this->redirect('/post/' . $post['id']);
@@ -257,7 +257,7 @@ final class PostingController extends Controller
             'reply' => '/topic/' . $topic['id'] . '/reply',
             default => '/forum/' . $forum['id'] . '/new',
         };
-        $recent = $topic ? $db->all('SELECT author_name, created, body_html FROM posts WHERE topic_id = ? AND visible = 1 ORDER BY created DESC, id DESC LIMIT 5', [$topic['id']]) : [];
+        $recent = $mode === 'reply' ? $db->all('SELECT author_name, created, body_html FROM posts WHERE topic_id = ? AND visible = 1 ORDER BY created DESC, id DESC LIMIT 5', [$topic['id']]) : [];
         $isFirst = $mode === 'new' || ($post && $topic && (int) $topic['first_post_id'] === (int) $post['id']);
         return $this->render($r, 'forum/post_form.html.twig', [
             'forum' => $forum, 'topic' => $topic, 'post' => $post, 'mode' => $mode, 'action' => $action,
@@ -266,6 +266,7 @@ final class PostingController extends Controller
             'is_first' => $isFirst,
             'has_show_until' => $isFirst && in_array((int) $forum['id'], ForumService::SHOW_UNTIL_FORUMS, true),
             'show_until' => $showUntil,
+            'show_until_required' => in_array((int) $forum['id'], ForumService::SHOW_UNTIL_REQUIRED, true),
             // Browsers refuse to submit a date below "min", so allow for an already expired topic.
             'show_until_min' => min($this->forums()->today(), $topic && $topic['show_until'] !== '' ? (string) $topic['show_until'] : '9999'),
             'recent' => $recent, 'noindex' => true, 'mathjax' => true,
@@ -280,8 +281,11 @@ final class PostingController extends Controller
     }
 
     /** @return list<string> errors; the topic's current date is accepted even if it has passed */
-    private function validateShowUntil(string $date, string $current = ''): array
+    private function validateShowUntil(string $date, array $forum, string $current = ''): array
     {
+        if ($date === '' && in_array((int) $forum['id'], ForumService::SHOW_UNTIL_REQUIRED, true)) {
+            return ['Please enter a "Show until" date, for example the application deadline.'];
+        }
         if ($date === '' || $date === $current) {
             return [];
         }

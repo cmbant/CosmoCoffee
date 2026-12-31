@@ -116,7 +116,13 @@ final class ForumTest extends AppTestCase
     {
         $this->login();
         [$topicId, $postId] = $this->newTopic('Original title', 'Original body');
-        $this->assertStatus(200, $this->get("/post/$postId/edit"));
+        $form = $this->get("/post/$postId/edit");
+        $this->assertStatus(200, $form);
+        $this->assertStringNotContainsString('Recent posts in this topic', $form->body, 'only for replies');
+        $this->assertStringContainsString('Recent posts in this topic', $this->get("/topic/$topicId/reply")->body);
+        $form = $this->post("/post/$postId/edit", ['subject' => 'Original title', 'body' => 'Changed xyzzy', 'preview' => '1']);
+        $this->assertSame(1, substr_count($form->body, 'id="live-preview"'));
+        $this->assertSame(2, substr_count($form->body, 'xyzzy'), 'message box and one preview');
         $this->post("/post/$postId/edit", ['subject' => 'Edited title', 'body' => 'Edited [b]body[/b]']);
         $p = $this->db()->one('SELECT * FROM posts WHERE id = ?', [$postId]);
         $this->assertSame('Edited [b]body[/b]', $p['body_source']);
@@ -309,11 +315,15 @@ final class ForumTest extends AppTestCase
         $this->assertStringContainsString('name="show_until"', $this->get('/forum/9/new')->body);
         $this->assertStringNotContainsString('name="show_until"', $this->get('/forum/11/new')->body);
         // NOW is 2026-08-06
-        foreach (['2026-08-05' => 'in the past', '2026-02-30' => 'YYYY-MM-DD', "x' OR 1" => 'YYYY-MM-DD'] as $bad => $msg) {
+        foreach (['' => 'Please enter a &quot;Show until&quot; date', '2026-08-05' => 'in the past', '2026-02-30' => 'YYYY-MM-DD', "x' OR 1" => 'YYYY-MM-DD'] as $bad => $msg) {
             $r = $this->post('/forum/8/new', ['subject' => 'Zyxjob postdoc', 'body' => 'Apply', 'show_until' => $bad]);
             $this->assertStatus(400, $r);
             $this->assertStringContainsString($msg, $r->body);
         }
+        $this->assertStatus(400, $this->post('/forum/8/new', ['subject' => 'Zyxjob postdoc', 'body' => 'Apply']), 'field not sent');
+        $this->assertMatchesRegularExpression('#name="show_until"[^>]* required>#', $this->get('/forum/8/new')->body);
+        $this->assertDoesNotMatchRegularExpression('#name="show_until"[^>]* required>#', $this->get('/forum/9/new')->body);
+        $this->assertSame(303, $this->post('/forum/9/new', ['subject' => 'A meeting', 'body' => 'Come', 'show_until' => ''])->status, 'optional for meetings');
         // Not accepted for other forums
         [$other] = $this->newTopic();
         $this->assertSame('', $this->db()->value('SELECT show_until FROM topics WHERE id = ?', [$other]));
@@ -355,6 +365,8 @@ final class ForumTest extends AppTestCase
         $this->assertSame('public, max-age=60', $this->get("/download/file.php?id=$att")->header('Cache-Control'));
         $as('Test User');
         $this->assertStringNotContainsString('will be shown until', $this->get("/topic/$topic")->body);
+        $as('Test Argon');
+        $this->assertStringContainsString('7 Aug 2026. <a href="/post/' . $post . '/edit" rel="nofollow">Change the date</a>', $this->get("/topic/$topic")->body);
 
         // Expired: gone for other users and anonymous visitors
         $this->clock->set((int) strtotime('2026-08-08 00:00:01 UTC'));
@@ -404,7 +416,8 @@ final class ForumTest extends AppTestCase
         $this->assertSame(303, $this->post("/post/$post/edit", $edit + ['show_until' => '2026-08-07'])->status, 'unchanged past date is fine');
         $this->assertSame(303, $this->post("/post/$post/edit", $edit)->status);
         $this->assertSame('2026-08-07', $this->db()->value('SELECT show_until FROM topics WHERE id = ?', [$topic]), 'field not sent: unchanged');
-        $this->assertSame(303, $this->post("/post/$post/edit", $edit + ['show_until' => ''])->status);
+        $this->assertStatus(400, $this->post("/post/$post/edit", $edit + ['show_until' => '']), 'cannot be removed from a job');
+        $this->assertSame(303, $this->post("/post/$post/edit", $edit + ['show_until' => '2026-09-30'])->status);
         $as(null);
         $this->assertStatus(200, $this->get("/topic/$topic"));
         $this->assertStringContainsString('Zyxjob', $this->get('/')->body);
