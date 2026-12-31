@@ -45,9 +45,16 @@ final class ForumController extends Controller
             return $this->redirect('/forums', 301);
         }
         $s = $this->app->session;
-        $forums = $this->app->db()->all('SELECT f.*, p.created AS last_time, p.author_name AS last_author, p.topic_id AS last_topic, t.title AS last_title
-            FROM forums f LEFT JOIN posts p ON p.id = f.last_post_id LEFT JOIN topics t ON t.id = p.topic_id
-            WHERE ' . $this->forums()->readableForumsSql($s) . ' ORDER BY f.in_nav DESC, f.position, f.id');
+        // Expired topics ("Show until" date passed) count for nothing here: not in the totals, not as last post.
+        $live = $this->forums()->unexpiredSql();
+        $forums = $this->app->db()->all("SELECT f.*, p.created AS last_time, p.author_name AS last_author, p.topic_id AS last_topic, lt.title AS last_title,
+                f.topic_count - COALESCE(x.topics, 0) AS topic_count, f.post_count - COALESCE(x.posts, 0) AS post_count
+            FROM forums f
+            LEFT JOIN (SELECT forum_id, COUNT(*) AS topics, SUM(reply_count + 1) AS posts FROM topics t WHERE t.visible = 1 AND NOT $live GROUP BY forum_id) x ON x.forum_id = f.id
+            LEFT JOIN posts p ON p.id = CASE WHEN x.topics IS NULL THEN f.last_post_id
+                ELSE (SELECT MAX(t.last_post_id) FROM topics t WHERE t.forum_id = f.id AND t.visible = 1 AND $live) END
+            LEFT JOIN topics lt ON lt.id = p.topic_id
+            WHERE " . $this->forums()->readableForumsSql($s) . ' ORDER BY f.in_nav DESC, f.position, f.id');
         if (!$s->isStaff()) {
             $forums = array_filter($forums, static fn ($f) => !in_array((int) $f['id'], self::UNLISTED_FORUMS, true));
         }
@@ -69,12 +76,13 @@ final class ForumController extends Controller
         }
         $page = max(1, $r->qInt('page', 1));
         $db = $this->app->db();
-        $total = (int) $db->value('SELECT COUNT(*) FROM topics WHERE forum_id = ? AND visible = 1', [$forum['id']]);
+        $where = 't.forum_id = ? AND t.visible = 1 AND ' . $this->forums()->unexpiredSql();
+        $total = (int) $db->value("SELECT COUNT(*) FROM topics t WHERE $where", [$forum['id']]);
         $pages = max(1, (int) ceil($total / self::TOPICS_PER_PAGE));
         if ($page > $pages) {
             $this->notFound();
         }
-        $topics = $db->all('SELECT * FROM topics WHERE forum_id = ? AND visible = 1 ORDER BY sticky DESC, last_post_time DESC, id DESC LIMIT '
+        $topics = $db->all("SELECT * FROM topics t WHERE $where ORDER BY sticky DESC, last_post_time DESC, id DESC LIMIT "
             . self::TOPICS_PER_PAGE . ' OFFSET ' . (($page - 1) * self::TOPICS_PER_PAGE), [$forum['id']]);
         if (!$this->app->session->loggedIn() && $forum['access'] === 'public' && !$r->hasQ('msg')) {
             $this->cacheable($r, 300);
@@ -95,6 +103,8 @@ final class ForumController extends Controller
             $this->notFound();
         }
         $forum = $this->loadForum($r, (int) $topic['forum_id']);
+        $this->forums()->requireNotExpired($topic, $this->app->session);
+        $expired = $this->forums()->isExpired($topic);
         if (array_diff(array_keys($r->query), ['page', 'msg']) || ($r->hasQ('page') && $r->qInt('page') < 2)) {
             $page = $r->qInt('page', 1);
             return $this->redirect('/topic/' . $topic['id'] . ($page > 1 ? '?page=' . $page : ''), 301);
@@ -146,7 +156,8 @@ final class ForumController extends Controller
         $paper = $topic['paper_id'] ? $db->one('SELECT * FROM papers WHERE id = ?', [$topic['paper_id']]) : null;
         return $this->render($r, 'forum/topic.html.twig', [
             'forum' => $forum, 'topic' => $topic, 'posts' => $posts, 'page' => $page, 'pages' => $pages,
-            'can_reply' => $this->forums()->canPost($forum, $s) && ((int) $topic['locked'] === 0 || $s->isStaff()),
+            'expired' => $expired, 'manages' => $this->forums()->managesTopic($topic, $s),
+            'can_reply' => !$expired && $this->forums()->canPost($forum, $s) && ((int) $topic['locked'] === 0 || $s->isStaff()),
             'watching' => $watching, 'paper' => $paper, 'mathjax' => true,
             'canonical' => '/topic/' . $topic['id'] . ($page > 1 ? '?page=' . $page : ''),
             'noindex' => $forum['access'] !== 'public' || (int) $forum['in_nav'] === 0 || (int) $topic['visible'] !== 1,
@@ -164,13 +175,14 @@ final class ForumController extends Controller
     public function postUrl(int $postId): string
     {
         $db = $this->app->db();
-        $post = $db->one('SELECT p.id, p.topic_id, p.created, p.visible, t.visible AS topic_visible, f.access, f.readonly
+        $post = $db->one('SELECT p.id, p.topic_id, p.created, p.visible, t.visible AS topic_visible, t.author_id, t.show_until, f.access, f.readonly
             FROM posts p JOIN topics t ON t.id = p.topic_id JOIN forums f ON f.id = p.forum_id WHERE p.id = ?', [$postId]);
         $s = $this->app->session;
         if ($post === null || (!$s->isStaff() && ((int) $post['visible'] !== 1 || (int) $post['topic_visible'] !== 1))
             || !$this->forums()->canRead($post, $s)) {
             $this->notFound();
         }
+        $this->forums()->requireNotExpired($post, $s);
         $vis = $s->isStaff() ? '' : ' AND visible = 1'; // staff see (and so count) soft-deleted posts too
         $before = (int) $db->value("SELECT COUNT(*) FROM posts WHERE topic_id = ?$vis AND (created < ? OR (created = ? AND id < ?))",
             [$post['topic_id'], $post['created'], $post['created'], $post['id']]);

@@ -16,4 +16,6 @@
 </dl>
 {% if user.signature_html %}<div class="signature">{{ user.signature_html|raw }}</div>{% endif %}
 {% if recent %}<h2>Recent posts</h2><ul>{% for p in recent %}<li><a href="/post/{{ p.id }}">{{ p.title }}</a> <span class="small">{{ p.created|date_utc('j M Y') }}</span></li>{% endfor %}</ul>{% endif %}
+{% if expired %}<h2>Expired topics</h2><p class="small">Only visible to the author and the moderators. To show one again, edit its first post and change the "Show until" date.</p>
+<ul>{% for t in expired %}<li><a href="/topic/{{ t.id }}">{{ t.title }}</a> <span class="small">shown until {{ t.show_until|date('j M Y') }}</span></li>{% endfor %}</ul>{% endif %}
 {% endblock %}

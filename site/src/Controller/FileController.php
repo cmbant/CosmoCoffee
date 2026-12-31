@@ -14,6 +14,7 @@ use Cosmo\Http\Response;
  */
 final class FileController extends Controller
 {
+    private const MAX_AGE = 86400;
     private const INLINE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'];
 
     public function attachment(Request $r): Response
@@ -31,21 +32,26 @@ final class FileController extends Controller
             $this->notFound();
         }
         $s = $this->app->session;
+        $maxAge = self::MAX_AGE;
         if ((int) $a['post_id'] === 0) {
             if ((int) $a['poster_id'] !== $s->id() || !$s->loggedIn()) {
                 $this->notFound();
             }
         } else {
-            $post = $db->one('SELECT MIN(p.visible, t.visible) AS visible, f.* FROM posts p JOIN topics t ON t.id = p.topic_id
+            $post = $db->one('SELECT MIN(p.visible, t.visible) AS visible, t.author_id, t.show_until, f.* FROM posts p JOIN topics t ON t.id = p.topic_id
                               JOIN forums f ON f.id = p.forum_id WHERE p.id = ?', [$a['post_id']]);
             if ($post === null || ((int) $post['visible'] !== 1 && !$s->isStaff()) || !(new ForumService($this->app))->canRead($post, $s)) {
                 $this->notFound();
+            }
+            (new ForumService($this->app))->requireNotExpired($post, $s);
+            if ((string) $post['show_until'] !== '') { // browsers/CDN must not keep the file past the topic's last day
+                $maxAge = max(0, min($maxAge, (int) strtotime($post['show_until'] . ' 24:00:00 UTC') - $this->app->clock->now()));
             }
             if ($post['access'] === 'public' && !$s->loggedIn()) {
                 $this->cacheable($r, 86400);
             }
         }
-        return $this->sendFile($this->app->config['files_dir'] . '/' . basename((string) $a['physical_filename']), (string) $a['mimetype'], (string) $a['real_filename'], $r, false);
+        return $this->sendFile($this->app->config['files_dir'] . '/' . basename((string) $a['physical_filename']), (string) $a['mimetype'], (string) $a['real_filename'], $r, false, $maxAge);
     }
 
     /** Legacy per-user files under files/<User_Name>/... */
@@ -78,7 +84,7 @@ final class FileController extends Controller
         return $this->sendFile($full, $mime, basename($full), $r, true);
     }
 
-    private function sendFile(string $path, string $mime, string $filename, Request $r, bool $sniffed): Response
+    private function sendFile(string $path, string $mime, string $filename, Request $r, bool $sniffed, int $maxAge = self::MAX_AGE): Response
     {
         if (!is_file($path)) {
             $this->notFound();
@@ -95,11 +101,11 @@ final class FileController extends Controller
         // `sandbox` would stop the browsers' built-in PDF viewers from loading, so PDFs get the plain policy.
         $resp->setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" . ($mime === 'application/pdf' ? '' : '; sandbox'));
         if ($this->app->session->loggedIn()) {
-            $resp->setHeader('Cache-Control', 'private, max-age=86400');
+            $resp->setHeader('Cache-Control', 'private, max-age=' . $maxAge);
         } elseif (isset($r->attributes['cache_ttl'])) {
             // Files are not put in the page cache (they are files already); let the CDN/browser cache them.
             unset($r->attributes['cache_ttl']);
-            $resp->setHeader('Cache-Control', 'public, max-age=86400');
+            $resp->setHeader('Cache-Control', 'public, max-age=' . $maxAge);
         }
         return $resp;
     }

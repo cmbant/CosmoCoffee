@@ -10,6 +10,10 @@
   {% if is_first or mode == 'edit' %}
   <label>Subject <input type="text" name="subject" value="{{ subject }}" maxlength="200" {% if is_first %}required{% endif %}></label>
   {% endif %}
+  {% if has_show_until %}
+  <label class="show-until">Show until (optional) <input type="date" name="show_until" value="{{ show_until }}" min="{{ show_until_min }}">
+    <span class="small">For example the application deadline or the end of the meeting. After this day the topic is no longer shown to anyone but you and the moderators. Leave empty to keep it.</span></label>
+  {% endif %}
   <div class="toolbar" role="toolbar" aria-label="Formatting">
     <button type="button" data-tag="b"><b>B</b></button>
     <button type="button" data-tag="i"><i>I</i></button>

@@ -15,7 +15,7 @@ Standalone PHP 8.2 + SQLite replacement for the phpBB forum. Design and decision
 | `src/Arxiv/` | arxiv.db queries, keyword matcher (port of `get_match_strings`/`print_relevant`), listing importer |
 | `templates/` | Twig (autoescaped) |
 | `migrations/` | `site.db` schema (numbered SQL, `PRAGMA user_version`) |
-| `bin/` | `migrate.php`, `import_phpbb.php`, `arxiv_cron.php`, `daily_cron.php`, `clear_cache.php`, `make_arxiv_sample.sh`, `test-all.sh` |
+| `bin/` | `migrate.php`, `import_phpbb.php`, `arxiv_cron.php`, `daily_cron.php`, `expire_topics.php`, `clear_cache.php`, `make_arxiv_sample.sh`, `test-all.sh` |
 | `var/` | (gitignored) `site.db`, `ratelimit.db`, `cache/`, `logs/`, `twig/`, `backups/` |
 
 ## Development (devcontainer)

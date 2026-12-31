@@ -287,4 +287,148 @@ final class ForumTest extends AppTestCase
         $this->post("/topic/$topicId/watch", ['watch' => '0']);
         $this->assertSame(0, (int) $this->db()->value('SELECT COUNT(*) FROM topic_watch WHERE topic_id = ? AND user_id = 900003', [$topicId]));
     }
+
+    public function testHomeListsMostRecentlyActiveForumFirst(): void
+    {
+        foreach ([[11, 8, 9], [9, 11, 8], [8, 9, 11]] as $order) {
+            foreach ($order as $i => $fid) {
+                $this->app->db()->run('UPDATE topics SET last_post_time = ? WHERE forum_id = ?', [self::NOW - 1000 * ($i + 1), $fid]);
+            }
+            $this->app->pageCache()->clear();
+            $resp = $this->request('GET', '/');
+            self::assertSame(200, $resp->status);
+            preg_match_all('#<h2><a href="/forum/(\d+)">#', $resp->body, $m);
+            self::assertSame($order, array_map('intval', $m[1]));
+        }
+    }
+
+    public function testShowUntilHidesExpiredTopicsEverywhere(): void
+    {
+        $this->login('Test Argon');
+        $this->assertStringContainsString('name="show_until"', $this->get('/forum/8/new')->body);
+        $this->assertStringContainsString('name="show_until"', $this->get('/forum/9/new')->body);
+        $this->assertStringNotContainsString('name="show_until"', $this->get('/forum/11/new')->body);
+        // NOW is 2026-08-06
+        foreach (['2026-08-05' => 'in the past', '2026-02-30' => 'YYYY-MM-DD', "x' OR 1" => 'YYYY-MM-DD'] as $bad => $msg) {
+            $r = $this->post('/forum/8/new', ['subject' => 'Zyxjob postdoc', 'body' => 'Apply', 'show_until' => $bad]);
+            $this->assertStatus(400, $r);
+            $this->assertStringContainsString($msg, $r->body);
+        }
+        // Not accepted for other forums
+        [$other] = $this->newTopic();
+        $this->assertSame('', $this->db()->value('SELECT show_until FROM topics WHERE id = ?', [$other]));
+
+        $before = $this->get('/forums')->body;
+        $lastBefore = $this->db()->value('SELECT last_post_id FROM forums WHERE id = 8');
+        $this->clock->advance(60);
+        $r = $this->post('/forum/8/new', ['subject' => 'Zyxjob postdoc', 'body' => 'Apply for zyxword', 'show_until' => '2026-08-07']);
+        $this->assertSame(303, $r->status);
+        $post = (int) substr((string) $r->header('Location'), 6);
+        $topic = (int) $this->db()->value('SELECT topic_id FROM posts WHERE id = ?', [$post]);
+        $file = $this->tmp . '/files/zyx';
+        file_put_contents($file, 'x');
+        $this->db()->run("INSERT INTO attachments (post_id, topic_id, poster_id, physical_filename, real_filename, mimetype, filesize, filetime) VALUES (?,?,900004,'zyx','a.txt','text/plain',1,0)", [$post, $topic]);
+        $att = $this->db()->lastId();
+        $this->db()->run('INSERT INTO posts (topic_id, forum_id, author_id, author_name, created, subject, body_source, body_html) VALUES (?,8,900003,?,?,?,?,?)', [$topic, 'Test User', self::NOW + 90, 'Re', 'r', 'r']);
+
+        $lists = ['/', '/forums', '/forum/8', '/feed', '/sitemap.xml', '/search?q=zyxword', '/search?author=900004', '/user/900004'];
+        $direct = ["/topic/$topic", "/download/file.php?id=$att"];
+        $needle = static fn (string $u) => $u === '/sitemap.xml' ? "/topic/$topic<" : 'Zyxjob postdoc';
+        $as = function (?string $who): void {
+            $this->jar = [];
+            $this->app->pageCache()->clear();
+            if ($who !== null) {
+                $this->login($who);
+            }
+        };
+        // Still shown on the last day itself
+        $this->clock->set((int) strtotime('2026-08-07 23:59:00 UTC'));
+        $as('Test User');
+        foreach ($lists as $u) {
+            $this->assertStringContainsString($needle($u), $this->get($u)->body, $u);
+        }
+        foreach ($direct as $u) {
+            $this->assertStatus(200, $this->get($u), $u);
+        }
+        $this->assertSame('private, max-age=60', $this->get("/download/file.php?id=$att")->header('Cache-Control'), 'not cached past the last day');
+        $as(null);
+        $this->assertSame('public, max-age=60', $this->get("/download/file.php?id=$att")->header('Cache-Control'));
+        $as('Test User');
+        $this->assertStringNotContainsString('will be shown until', $this->get("/topic/$topic")->body);
+
+        // Expired: gone for other users and anonymous visitors
+        $this->clock->set((int) strtotime('2026-08-08 00:00:01 UTC'));
+        foreach ([null, 'Test User'] as $who) {
+            $as($who);
+            foreach ($lists as $u) {
+                $this->assertStringNotContainsString($needle($u), $this->get($u)->body, $u);
+            }
+            foreach ([...$direct, "/post/$post"] as $u) {
+                $this->assertStatus(410, $this->get($u), $u);
+            }
+        }
+        $this->assertStatus(410, $this->get("/topic/$topic/reply"));
+        $reply = (int) $this->db()->value('SELECT MAX(id) FROM posts WHERE topic_id = ?', [$topic]);
+        $this->assertStatus(410, $this->get("/post/$reply/edit"), 'reply author is not the topic author');
+        $this->assertStatus(410, $this->post("/post/$reply/delete"));
+        // Forum index is as it was before the topic: totals and last post
+        $row = static fn (string $html) => preg_match('#href="/forum/8".*?</tr>#s', $html, $m) ? preg_replace('#<br>.*#s', '', $m[0]) : 'none';
+        $this->assertSame($row($before), $row($this->get('/forums')->body));
+        $this->assertNotSame($lastBefore, $this->db()->value('SELECT last_post_id FROM forums WHERE id = 8'));
+
+        // The author can still see it, from their own profile, and extend it
+        $as('Test Argon');
+        $this->assertStringNotContainsString('Zyxjob', $this->get('/forum/8')->body);
+        $this->assertStringContainsString('<h2>Expired topics</h2>', $this->get('/user/900004')->body);
+        $this->assertStringContainsString('Zyxjob', $this->get('/user/900004')->body);
+        $this->db()->run('UPDATE topics SET locked = 1 WHERE id = ?', [$topic]);
+        $this->assertStringContainsString('only a moderator can change the date', $this->get("/topic/$topic")->body);
+        $this->db()->run('UPDATE topics SET locked = 0 WHERE id = ?', [$topic]);
+        // Staff can see and edit it, but nobody can reply
+        $this->db()->run("UPDATE users SET role = 'moderator' WHERE id = 900003");
+        $as('Test User');
+        foreach ([...$direct, "/post/$post/edit"] as $u) {
+            $this->assertStatus(200, $this->get($u), $u);
+        }
+        $this->assertStringContainsString('Zyxjob', $this->get('/user/900004')->body);
+        $this->assertStringNotContainsString('Zyxjob', $this->get('/forum/8')->body);
+        $this->assertStatus(403, $this->post("/topic/$topic/reply", ['body' => 'x']));
+        $as('Test Argon');
+        $page = $this->get("/topic/$topic");
+        $this->assertStatus(200, $page);
+        $this->assertStringContainsString('only you and the moderators', $page->body);
+        $this->assertStringNotContainsString("/topic/$topic/reply", $page->body);
+        $this->assertStatus(403, $this->post("/topic/$topic/reply", ['body' => 'x']));
+        $this->assertStringContainsString('value="2026-08-07" min="2026-08-07"', $this->get("/post/$post/edit")->body);
+        $edit = ['subject' => 'Zyxjob postdoc', 'body' => 'Apply for zyxword', 'attachments' => [(string) $att]];
+        $this->assertSame(303, $this->post("/post/$post/edit", $edit + ['show_until' => '2026-08-07'])->status, 'unchanged past date is fine');
+        $this->assertSame(303, $this->post("/post/$post/edit", $edit)->status);
+        $this->assertSame('2026-08-07', $this->db()->value('SELECT show_until FROM topics WHERE id = ?', [$topic]), 'field not sent: unchanged');
+        $this->assertSame(303, $this->post("/post/$post/edit", $edit + ['show_until' => ''])->status);
+        $as(null);
+        $this->assertStatus(200, $this->get("/topic/$topic"));
+        $this->assertStringContainsString('Zyxjob', $this->get('/')->body);
+    }
+
+    public function testBulkExpireOldTopics(): void
+    {
+        $add = function (int $forum, string $day, int $sticky = 0, string $until = ''): int {
+            $this->db()->run('INSERT INTO topics (forum_id, title, created, last_post_time, sticky, show_until) VALUES (?,?,?,?,?,?)',
+                [$forum, "t$day", $t = (int) strtotime("$day UTC"), $t, $sticky, $until]);
+            return $this->db()->lastId();
+        };
+        $this->db()->run("UPDATE topics SET show_until = '2030-01-01' WHERE forum_id = 8"); // fixture topics: already dated
+        $old = $add(8, '2026-07-31 23:59:59');
+        $keep = [$add(8, '2026-08-01'), $add(8, '2020-01-01', 1), $add(9, '2020-01-01')];
+        $dated = $add(8, '2020-01-01', 0, '2026-12-31');
+        $svc = new \Cosmo\Forum\ForumService($this->app);
+        $this->assertSame([$old], array_map('intval', array_column($svc->topicsToExpire(8, '2026-08-01'), 'id')));
+        $this->assertSame(1, $svc->expireTopics(8, '2026-08-01'));
+        $this->assertSame(0, $svc->expireTopics(8, '2026-08-01'), 'second run changes nothing');
+        $until = fn (int $id) => $this->db()->value('SELECT show_until FROM topics WHERE id = ?', [$id]);
+        $this->assertSame('2026-07-31', $until($old));
+        $this->assertSame(['', '', ''], array_map($until, $keep));
+        $this->assertSame('2026-12-31', $until($dated));
+        $this->assertStatus(410, $this->get("/topic/$old"));
+    }
 }

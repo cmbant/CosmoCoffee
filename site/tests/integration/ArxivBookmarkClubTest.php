@@ -218,8 +218,6 @@ final class ArxivBookmarkClubTest extends AppTestCase
         $this->assertStatus(200, $r);
         $this->assertStringContainsString('filtered by your categories and keywords', $r->body);
         $this->assertStringNotContainsString('class="paper"', $r->body, 'home page links to ArXiv New rather than listing papers');
-        $this->assertLessThan(strpos($r->body, 'Job vacancies'), strpos($r->body, 'Computers and software'), 'forum order as on phpBB');
-        $this->assertLessThan(strpos($r->body, 'Conferences and meetings'), strpos($r->body, 'Job vacancies'));
         $this->assertStringContainsString('Recent bookmarks', $r->body);
         $this->assertStringContainsString('Test Club', $r->body);
         $this->assertStringContainsString('Job vacancies', $r->body);

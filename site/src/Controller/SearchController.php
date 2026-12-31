@@ -26,7 +26,7 @@ final class SearchController extends Controller
             $this->throttle('search', 'u' . $this->app->session->id());
             $forums = new ForumService($this->app);
             $ids = $forums->readableForumIds($this->app->session);
-            $where = 'p.visible = 1 AND t.visible = 1 AND p.forum_id IN (' . implode(',', $ids ?: [0]) . ')';
+            $where = 'p.visible = 1 AND t.visible = 1 AND ' . $forums->unexpiredSql() . ' AND p.forum_id IN (' . implode(',', $ids ?: [0]) . ')';
             $params = [];
             $from = 'posts p JOIN topics t ON t.id = p.topic_id';
             if ($q !== '') {

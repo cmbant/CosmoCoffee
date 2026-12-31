@@ -11,7 +11,11 @@ return static function (string $tmp, array $overrides = []): array {
     @mkdir($tmp, 0777, true);
     @mkdir($tmp . '/files/Test_User', 0777, true);
     if (!is_file($tmp . '/site.db')) {
-        copy($root . '/tests/fixtures/site_sample.db', $tmp . '/site.db');
+        // Fixture + any newer migrations, as on the live site; renamed into place only when complete.
+        $new = $tmp . '/site.db.' . bin2hex(random_bytes(4));
+        copy($root . '/tests/fixtures/site_sample.db', $new);
+        (new Cosmo\Db\Migrator(new Cosmo\Db\Database($new), $root . '/migrations'))->migrate();
+        rename($new, $tmp . '/site.db');
     }
     // A legacy per-user file and an image attachment used by tests.
     file_put_contents($tmp . '/files/Test_User/hello.txt', "hello\n");

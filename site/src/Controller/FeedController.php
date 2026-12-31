@@ -18,7 +18,7 @@ final class FeedController extends Controller
         $db = $this->app->db();
         $topics = $db->all("SELECT t.id, t.title, t.created, t.last_post_time, t.author_name, f.name AS forum, p.body_source
             FROM topics t JOIN forums f ON f.id = t.forum_id JOIN posts p ON p.id = t.first_post_id
-            WHERE t.visible = 1 AND f.in_nav = 1 AND f.access = 'public' ORDER BY t.created DESC LIMIT 30");
+            WHERE t.visible = 1 AND f.in_nav = 1 AND f.access = 'public' AND " . (new ForumService($this->app))->unexpiredSql() . " ORDER BY t.created DESC LIMIT 30");
         $base = $this->app->baseUrl();
         $e = static fn (string $s) => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $updated = $topics ? (int) $topics[0]['created'] : $this->app->clock->now();
@@ -49,7 +49,7 @@ final class FeedController extends Controller
             $x .= '<url><loc>' . $base . '/forum/' . $f['id'] . '</loc></url>';
         }
         foreach ($this->app->db()->all("SELECT t.id, t.last_post_time FROM topics t JOIN forums f ON f.id = t.forum_id
-                WHERE t.visible = 1 AND f.in_nav = 1 AND f.access = 'public' ORDER BY t.id DESC LIMIT 45000") as $t) {
+                WHERE t.visible = 1 AND f.in_nav = 1 AND f.access = 'public' AND " . (new ForumService($this->app))->unexpiredSql() . " ORDER BY t.id DESC LIMIT 45000") as $t) {
             $x .= '<url><loc>' . $base . '/topic/' . $t['id'] . '</loc><lastmod>' . gmdate('Y-m-d', (int) $t['last_post_time']) . '</lastmod></url>';
         }
         $x .= '</urlset>';

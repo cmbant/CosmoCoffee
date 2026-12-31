@@ -207,6 +207,22 @@ test('new topic with live preview, maths, code and an image attachment; reply', 
   await expect(page.locator('article.post').last().locator('b')).toHaveText('bold');
 });
 
+test('job topic with a "Show until" date', async ({ page }) => {
+  await login(page);
+  await page.goto('/forum/8/new');
+  await page.fill('input[name=subject]', 'E2E postdoc');
+  await page.fill('#post-body', 'Apply now');
+  const date = new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
+  await page.fill('input[name=show_until]', date);
+  await shot(page, 'job-form');
+  await page.click('button[type=submit]:has-text("Preview")');
+  await expect(page.locator('input[name=show_until]')).toHaveValue(date);
+  await page.click('button[type=submit]:has-text("Submit")');
+  await expect(page.locator('p.note')).toContainText('will be shown until');
+  await page.goto('/forum/11/new');
+  await expect(page.locator('input[name=show_until]')).toHaveCount(0);
+});
+
 test('mobile layout', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 800 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();

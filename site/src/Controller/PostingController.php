@@ -45,15 +45,16 @@ final class PostingController extends Controller
             $subject = $this->subject($r);
             $body = $this->body($r);
             $attachments = array_map('intval', $r->pArray('attachments'));
-            $errors = $this->validate($subject, $body, true, $attachments);
+            $showUntil = $this->showUntil($r, $forum) ?? '';
+            $errors = [...$this->validate($subject, $body, true, $attachments), ...$this->validateShowUntil($showUntil)];
             if (!$errors && $r->p('preview') === '' ) {
                 $this->throttle('post', 'u' . $user['id']);
                 $tag = (int) $forum['id'] === PaperController::PAPER_FORUM ? self::paperTagFromSubject($subject) : '';
                 $paperId = $tag !== '' ? $this->forums()->paperIdFor($tag) : null;
-                [, $postId] = $this->forums()->createTopic($forum, $user, $subject, $body, $attachments, $paperId, $this->app->ip);
+                [, $postId] = $this->forums()->createTopic($forum, $user, $subject, $body, $attachments, $paperId, $this->app->ip, $showUntil);
                 return $this->redirect('/post/' . $postId);
             }
-            return $this->form($r, $forum, null, null, $subject, $body, $errors, $attachments);
+            return $this->form($r, $forum, null, null, $subject, $body, $errors, $attachments, $showUntil);
         }
         return $this->form($r, $forum, null, null, $subject, $body, [], []);
     }
@@ -69,6 +70,10 @@ final class PostingController extends Controller
         $forum = $this->forumCtl()->loadForum($r, (int) $topic['forum_id']);
         if (!$this->forums()->canPost($forum, $this->app->session) || ((int) $topic['locked'] === 1 && !$this->app->session->isStaff())) {
             throw new HttpException(403, 'This topic is locked or you cannot reply here.');
+        }
+        $this->forums()->requireNotExpired($topic, $this->app->session);
+        if ($this->forums()->isExpired($topic)) {
+            throw new HttpException(403, 'This topic has expired. Edit its first post to change the "Show until" date before replying.');
         }
         $body = '';
         if ($r->isGetLike() && $r->hasQ('quote')) {
@@ -107,20 +112,23 @@ final class PostingController extends Controller
             || !$this->forums()->canEdit($post, $topic, $this->app->session)) {
             throw new HttpException(403, 'You cannot edit this post.');
         }
+        $this->forums()->requireNotExpired($topic, $this->app->session);
         $isFirst = (int) $topic['first_post_id'] === (int) $post['id'];
         if ($r->isPost()) {
             $subject = $this->subject($r);
             $body = $this->body($r);
             $attachments = array_map('intval', $r->pArray('attachments'));
             $existing = (int) $db->value('SELECT COUNT(*) FROM attachments WHERE post_id = ?', [$post['id']]);
-            $errors = $this->validate($subject, $body, $isFirst, $attachments, max(self::MAX_ATTACHMENTS, $existing));
+            $showUntil = $isFirst ? $this->showUntil($r, $forum) : null; // null: not on the form, leave unchanged
+            $errors = [...$this->validate($subject, $body, $isFirst, $attachments, max(self::MAX_ATTACHMENTS, $existing)),
+                ...$this->validateShowUntil($showUntil ?? '', (string) $topic['show_until'])];
             if (!$errors && $r->p('preview') === '') {
-                $this->forums()->edit($post, $subject !== '' ? $subject : (string) $post['subject'], $body, $attachments, (int) $user['id']);
+                $this->forums()->edit($post, $subject !== '' ? $subject : (string) $post['subject'], $body, $attachments, (int) $user['id'], $showUntil);
                 return $this->redirect('/post/' . $post['id']);
             }
-            return $this->form($r, $forum, $topic, $post, $subject, $body, $errors, $attachments);
+            return $this->form($r, $forum, $topic, $post, $subject, $body, $errors, $attachments, $showUntil ?? '');
         }
-        return $this->form($r, $forum, $topic, $post, (string) $post['subject'], (string) $post['body_source'], [], []);
+        return $this->form($r, $forum, $topic, $post, (string) $post['subject'], (string) $post['body_source'], [], [], (string) $topic['show_until']);
     }
 
     public function delete(Request $r, array $p): Response
@@ -134,6 +142,7 @@ final class PostingController extends Controller
         $forum = $this->forumCtl()->loadForum($r, (int) $post['forum_id']);
         $topic = $db->one('SELECT * FROM topics WHERE id = ?', [$post['topic_id']]);
         $s = $this->app->session;
+        $this->forums()->requireNotExpired($topic, $s);
         // Authors may delete their own post only while it is the last one in the topic; staff always.
         $own = (int) $forum['readonly'] === 0 && (int) $topic['locked'] === 0 && (int) $post['author_id'] === $s->id()
             && (int) $topic['last_post_id'] === (int) $post['id'];
@@ -224,7 +233,7 @@ final class PostingController extends Controller
 
     // ------------------------------------------------------------------ helpers
 
-    private function form(Request $r, array $forum, ?array $topic, ?array $post, string $subject, string $body, array $errors, array $attachmentIds): Response
+    private function form(Request $r, array $forum, ?array $topic, ?array $post, string $subject, string $body, array $errors, array $attachmentIds, string $showUntil = ''): Response
     {
         $db = $this->app->db();
         $atts = [];
@@ -249,13 +258,37 @@ final class PostingController extends Controller
             default => '/forum/' . $forum['id'] . '/new',
         };
         $recent = $topic ? $db->all('SELECT author_name, created, body_html FROM posts WHERE topic_id = ? AND visible = 1 ORDER BY created DESC, id DESC LIMIT 5', [$topic['id']]) : [];
+        $isFirst = $mode === 'new' || ($post && $topic && (int) $topic['first_post_id'] === (int) $post['id']);
         return $this->render($r, 'forum/post_form.html.twig', [
             'forum' => $forum, 'topic' => $topic, 'post' => $post, 'mode' => $mode, 'action' => $action,
             'subject' => $subject, 'body' => $body, 'errors' => $errors, 'attachments' => $atts, 'preview' => $preview,
             'max_attachments' => max(self::MAX_ATTACHMENTS, count($atts)),
-            'is_first' => $mode === 'new' || ($post && $topic && (int) $topic['first_post_id'] === (int) $post['id']),
+            'is_first' => $isFirst,
+            'has_show_until' => $isFirst && in_array((int) $forum['id'], ForumService::SHOW_UNTIL_FORUMS, true),
+            'show_until' => $showUntil,
+            // Browsers refuse to submit a date below "min", so allow for an already expired topic.
+            'show_until_min' => min($this->forums()->today(), $topic && $topic['show_until'] !== '' ? (string) $topic['show_until'] : '9999'),
             'recent' => $recent, 'noindex' => true, 'mathjax' => true,
         ], $errors ? 400 : 200);
+    }
+
+    /** Submitted "Show until" date ('' = none), or null if this forum has no such field or it was not sent. */
+    private function showUntil(Request $r, array $forum): ?string
+    {
+        return in_array((int) $forum['id'], ForumService::SHOW_UNTIL_FORUMS, true) && isset($r->post['show_until'])
+            ? trim($r->p('show_until')) : null;
+    }
+
+    /** @return list<string> errors; the topic's current date is accepted even if it has passed */
+    private function validateShowUntil(string $date, string $current = ''): array
+    {
+        if ($date === '' || $date === $current) {
+            return [];
+        }
+        if (!ArxivController::validDate($date)) {
+            return ['Please enter the "Show until" date as YYYY-MM-DD, or leave it empty.'];
+        }
+        return $date < $this->forums()->today() ? ['The "Show until" date is in the past.'] : [];
     }
 
     private function subject(Request $r): string

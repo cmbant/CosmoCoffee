@@ -7,6 +7,7 @@ use Cosmo\App;
 use Cosmo\Arxiv\KeywordMatcher;
 use Cosmo\Auth\Session;
 use Cosmo\Db\Database;
+use Cosmo\Http\HttpException;
 
 /**
  * Forum domain operations: access checks, creating/editing posts, counters, search index,
@@ -43,6 +44,57 @@ final class ForumService
         }
         return $s->loggedIn() && (int) $post['author_id'] === $s->id() && (int) $topic['locked'] === 0
             && (int) $post['visible'] === 1 && (int) $topic['visible'] === 1;
+    }
+
+    /** Forums whose topics can have a "Show until" date (jobs, conferences and meetings). */
+    public const SHOW_UNTIL_FORUMS = [8, 9];
+
+    /** Today's date (UTC), as compared with topics.show_until. */
+    public function today(): string
+    {
+        return gmdate('Y-m-d', $this->app->clock->now());
+    }
+
+    /** SQL condition for topics (by default alias t) that have not passed their "Show until" date. */
+    public function unexpiredSql(string $alias = 't'): string
+    {
+        return "($alias.show_until = '' OR $alias.show_until >= '" . $this->today() . "')";
+    }
+
+    public function isExpired(array $topic): bool
+    {
+        return (string) $topic['show_until'] !== '' && (string) $topic['show_until'] < $this->today();
+    }
+
+    /** Expired topics are gone for everyone except staff and the topic's author (who can change the date). */
+    public function requireNotExpired(array $topic, Session $s): void
+    {
+        if ($this->isExpired($topic) && !$this->managesTopic($topic, $s)) {
+            throw new HttpException(410, 'This topic has expired and is no longer shown.');
+        }
+    }
+
+    public function managesTopic(array $topic, Session $s): bool
+    {
+        return $s->isStaff() || ($s->loggedIn() && (int) $topic['author_id'] === $s->id());
+    }
+
+    private const TO_EXPIRE = "forum_id = ? AND created < ? AND visible = 1 AND sticky = 0 AND show_until = ''";
+
+    /** Topics expireTopics() would change, newest first. @return list<array<string,mixed>> */
+    public function topicsToExpire(int $forumId, string $before): array
+    {
+        return $this->db()->all('SELECT id, title, created FROM topics WHERE ' . self::TO_EXPIRE . ' ORDER BY created DESC, id DESC',
+            [$forumId, (int) strtotime($before . ' UTC')]);
+    }
+
+    /** Set "Show until" to the day before $before on all undated topics started before it (bin/expire_topics.php). */
+    public function expireTopics(int $forumId, string $before): int
+    {
+        $ts = (int) strtotime($before . ' UTC');
+        $n = $this->db()->run('UPDATE topics SET show_until = ? WHERE ' . self::TO_EXPIRE, [gmdate('Y-m-d', $ts - 86400), $forumId, $ts])->rowCount();
+        $this->afterChange();
+        return $n;
     }
 
     /** SQL fragment restricting forums to those readable by $s (alias f). */
@@ -90,14 +142,14 @@ final class ForumService
      * Create a topic with its first post. Returns [topicId, postId].
      * @param list<int> $attachmentIds orphan attachments uploaded by the author
      */
-    public function createTopic(array $forum, array $user, string $subject, string $body, array $attachmentIds, ?int $paperId, string $ip): array
+    public function createTopic(array $forum, array $user, string $subject, string $body, array $attachmentIds, ?int $paperId, string $ip, string $showUntil = ''): array
     {
         $db = $this->db();
         $now = $this->app->clock->now();
-        $ids = $db->tx(function () use ($db, $forum, $user, $subject, $body, $attachmentIds, $paperId, $ip, $now) {
-            $db->run('INSERT INTO topics (forum_id, title, author_id, author_name, created, last_post_time, last_poster_id, last_poster_name, paper_id)
-                      VALUES (?,?,?,?,?,?,?,?,?)',
-                [$forum['id'], $subject, $user['id'], $user['username'], $now, $now, $user['id'], $user['username'], $paperId]);
+        $ids = $db->tx(function () use ($db, $forum, $user, $subject, $body, $attachmentIds, $paperId, $ip, $showUntil, $now) {
+            $db->run('INSERT INTO topics (forum_id, title, author_id, author_name, created, last_post_time, last_poster_id, last_poster_name, paper_id, show_until)
+                      VALUES (?,?,?,?,?,?,?,?,?,?)',
+                [$forum['id'], $subject, $user['id'], $user['username'], $now, $now, $user['id'], $user['username'], $paperId, $showUntil]);
             $topicId = $db->lastId();
             $postId = $this->insertPost($topicId, (int) $forum['id'], $user, $subject, $body, $attachmentIds, $ip, $now);
             $db->run('UPDATE topics SET first_post_id = ?, last_post_id = ? WHERE id = ?', [$postId, $postId, $topicId]);
@@ -142,10 +194,11 @@ final class ForumService
         return $postId;
     }
 
-    public function edit(array $post, string $subject, string $body, array $attachmentIds, int $editorId): void
+    /** @param ?string $showUntil new "Show until" date of the topic ('' = none); null leaves it unchanged */
+    public function edit(array $post, string $subject, string $body, array $attachmentIds, int $editorId, ?string $showUntil = null): void
     {
         $db = $this->db();
-        $db->tx(function () use ($db, $post, $subject, $body, $attachmentIds, $editorId) {
+        $db->tx(function () use ($db, $post, $subject, $body, $attachmentIds, $editorId, $showUntil) {
             $this->claimAttachments((int) $post['id'], (int) $post['topic_id'], $editorId, $attachmentIds);
             // Attachments removed in the editor become orphans (deleted by daily_cron after 2 days).
             $keep = array_values(array_unique(array_map('intval', $attachmentIds))) ?: [0];
@@ -156,6 +209,9 @@ final class ForumService
             $topic = $db->one('SELECT * FROM topics WHERE id = ?', [$post['topic_id']]);
             if ($topic && (int) $topic['first_post_id'] === (int) $post['id'] && $subject !== '') {
                 $db->run('UPDATE topics SET title = ? WHERE id = ?', [$subject, $topic['id']]);
+            }
+            if ($topic && $showUntil !== null && (int) $topic['first_post_id'] === (int) $post['id']) {
+                $db->run('UPDATE topics SET show_until = ? WHERE id = ?', [$showUntil, $topic['id']]);
             }
             $this->index((int) $post['id'], $subject, $body);
         });

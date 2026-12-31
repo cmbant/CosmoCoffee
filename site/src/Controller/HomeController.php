@@ -8,7 +8,7 @@ use Cosmo\Http\Response;
 
 final class HomeController extends Controller
 {
-    /** Forums whose recent threads appear on the home page (in forum order). */
+    /** Forums whose recent threads appear on the home page (most recently active first). */
     public const HOME_FORUMS = [11, 8, 9];
 
     public function home(Request $r): Response
@@ -20,7 +20,8 @@ final class HomeController extends Controller
         $arxivDate = (new ArxivController($this->app))->latestDate();
         $db = $this->app->db();
         $recent = [];
-        $readable = (new \Cosmo\Forum\ForumService($this->app))->readableForumIds($s);
+        $forums = new \Cosmo\Forum\ForumService($this->app);
+        $readable = $forums->readableForumIds($s);
         foreach (self::HOME_FORUMS as $fid) {
             if (!in_array($fid, $readable, true)) {
                 continue;
@@ -28,10 +29,12 @@ final class HomeController extends Controller
             $recent[] = [
                 'id' => $fid,
                 'name' => (string) $db->value('SELECT name FROM forums WHERE id = ?', [$fid]),
-                'topics' => $db->all('SELECT id, title, last_post_time, last_poster_name, reply_count FROM topics
-                                      WHERE forum_id = ? AND visible = 1 ORDER BY last_post_time DESC LIMIT 8', [$fid]),
+                'topics' => $db->all('SELECT id, title, last_post_time, last_poster_name, reply_count FROM topics t
+                                      WHERE forum_id = ? AND visible = 1 AND ' . $forums->unexpiredSql() . ' ORDER BY last_post_time DESC LIMIT 8', [$fid]),
             ];
         }
+        // Forum with the most recent post first (ties and empty forums keep the HOME_FORUMS order).
+        usort($recent, static fn (array $a, array $b) => (int) ($b['topics'][0]['last_post_time'] ?? 0) <=> (int) ($a['topics'][0]['last_post_time'] ?? 0));
         $bookmarks = [];
         $clubs = [];
         if ($s->loggedIn()) {
