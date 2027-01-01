@@ -8,6 +8,7 @@
   <dt>Posts</dt><dd><a href="/search?author={{ user.id }}" rel="nofollow">{{ user.post_count }}</a></dd>
   <dt>Bookmarks</dt><dd><a href="/bookmarks/user/{{ user.id }}" rel="nofollow">{{ bookmark_count }}</a></dd>
   {% if profile.interests is defined and profile.interests %}<dt>Research interests</dt><dd>{{ profile.interests|nl2br }}</dd>{% endif %}
+  {% if profile.affiliation|default('') %}<dt>Affiliation</dt><dd>{{ profile.affiliation }}</dd>{% endif %}
   {% if profile.occupation is defined and profile.occupation %}<dt>Occupation</dt><dd>{{ profile.occupation }}</dd>{% endif %}
   {% if profile.location is defined and profile.location %}<dt>Location</dt><dd>{{ profile.location }}</dd>{% endif %}
   {% if website %}<dt>Website</dt><dd><a href="{{ website }}" rel="nofollow ugc noopener">{{ website }}</a></dd>{% endif %}

@@ -94,6 +94,7 @@ final class Routes
         $r->post('/register', [$acct, 'register']);
         $r->get('/activate', [$acct, 'activateForm']);
         $r->post('/activate', [$acct, 'activate']);
+        $r->add(['GET', 'POST'], '/review-registration', [$acct, 'reviewRegistration']);
         $r->get('/forgot-password', [$acct, 'forgotForm']);
         $r->post('/forgot-password', [$acct, 'forgot']);
         $r->get('/reset-password', [$acct, 'resetForm']);

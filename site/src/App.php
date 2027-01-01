@@ -241,7 +241,7 @@ final class App
     }
 
     /** POST routes that also accept anonymous users and do their own CSRF check. */
-    public const ANON_POST_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password', '/activate'];
+    public const ANON_POST_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password', '/activate', '/review-registration'];
 
     private function router(): Router
     {

@@ -1,0 +1,9 @@
+check your Makefile, if you can not find a line like below, then add it in:
+[code]
+%.o: %.f90
+	$(F90C) $(F90FLAGS) -c $*.f90
+[/code]
+
+hope it helps :)
+
+This problem states compiler could not find object files, so you need generate them or link them.

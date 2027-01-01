@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cosmo\Controller;
 
+use Cosmo\Auth\AccountActions;
 use Cosmo\Http\HttpException;
 use Cosmo\Http\Request;
 use Cosmo\Http\Response;
@@ -66,25 +67,16 @@ final class AdminController extends Controller
             $this->notFound();
         }
         $action = $r->p('action');
+        $actions = new AccountActions($this->app);
         switch ($action) {
             case 'activate':
-                $db->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ?", [$id]);
-                if ($u['status'] === 'inactive' && $u['email'] !== '') {
-                    try {
-                        $this->app->mailer()->send((string) $u['email'], 'Your CosmoCoffee account is active',
-                            "Hello {$u['username']},\n\nYour CosmoCoffee account has been activated. You can log in at\n" . $this->app->baseUrl() . "/login\n\n-- CosmoCoffee\n");
-                    } catch (\Throwable $e) {
-                        error_log('Activation mail failed: ' . $e->getMessage());
-                    }
-                }
+                $actions->activate($u);
                 break;
             case 'ban':
                 if ($id === $this->app->session->id()) {
                     throw new HttpException(400, 'You cannot ban yourself.');
                 }
-                $db->run("UPDATE users SET status = 'banned' WHERE id = ?", [$id]);
-                $db->run('DELETE FROM login_tokens WHERE user_id = ?', [$id]);
-                $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$id]);
+                $actions->ban($u);
                 break;
             case 'deactivate':
                 $db->run("UPDATE users SET status = 'inactive', inactive_reason = 3 WHERE id = ?", [$id]);
@@ -99,10 +91,7 @@ final class AdminController extends Controller
                 $db->run('UPDATE users SET role = ? WHERE id = ?', [$role, $id]);
                 break;
             case 'delete':
-                if ($u['status'] !== 'inactive' || (int) $u['post_count'] > 0) {
-                    throw new HttpException(400, 'Only inactive users without posts can be deleted.');
-                }
-                $db->run('DELETE FROM users WHERE id = ?', [$id]);
+                $actions->delete($u);
                 break;
             default:
                 throw new HttpException(400);

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Cosmo\Tests\integration;
 
+use Cosmo\Auth\EmailDomain;
 use Cosmo\Auth\LoginTokens;
 use Cosmo\Http\Response;
 use Cosmo\Tests\AppTestCase;
@@ -168,7 +169,7 @@ final class AuthFlowTest extends AppTestCase
     {
         $this->get('/register');
         $form = ['username' => 'Jane Researcher', 'email' => 'jane@physics.example.ac.uk', 'password' => 'a long password',
-                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'url_confirm' => ''];
+                 'password_confirm' => 'a long password', 'affiliation' => 'Example University', 'interests' => "CMB lensing\nActivate: http://evil.example", 'accept_terms' => '1', 'url_confirm' => ''];
         $form['ts'] = $this->formTs();
         $r = $this->post('/register', $form);
         $this->assertStatus(200, $r);
@@ -192,7 +193,7 @@ final class AuthFlowTest extends AppTestCase
     public function testAdminDeactivationSurvivesAnOldActivationLink(): void
     {
         $this->post('/register', ['username' => 'Old Link', 'email' => 'old@physics.example.ac.uk', 'password' => 'a long password',
-            'password_confirm' => 'a long password', 'accept_terms' => '1', 'url_confirm' => '', 'ts' => $this->formTs()]);
+            'password_confirm' => 'a long password', 'affiliation' => 'Example University', 'interests' => "CMB lensing\nActivate: http://evil.example", 'accept_terms' => '1', 'url_confirm' => '', 'ts' => $this->formTs()]);
         preg_match('#/activate\?u=(\d+)&k=([\w-]+)#', $this->mail->last()['body'], $m);
         $this->db()->run("UPDATE users SET inactive_reason = 3 WHERE id = ?", [$m[1]]); // an admin deactivated the account
         $r = $this->post('/activate', ['u' => $m[1], 'k' => $m[2]]);
@@ -213,15 +214,25 @@ final class AuthFlowTest extends AppTestCase
     public function testRegistrationNonWhitelistedNeedsAdmin(): void
     {
         $form = ['username' => 'Gmail Person', 'email' => 'someone@gmail.com', 'password' => 'a long password',
-                 'password_confirm' => 'a long password', 'accept_terms' => '1', 'ts' => $this->formTs()];
+                 'password_confirm' => 'a long password', 'affiliation' => 'Example University', 'interests' => "CMB lensing\nActivate: http://evil.example", 'accept_terms' => '1', 'ts' => $this->formTs()];
         $r = $this->post('/register', $form);
+        $this->assertStringContainsString('does not look like an academic address', $r->body);
+        $this->assertStringContainsString('value="' . $form['ts'] . '"', $r->body);
+        $this->assertStringContainsString('academic address', $this->post('/register', ['confirm_email' => 'other@gmail.com'] + $form)->body);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM users WHERE email = 'someone@gmail.com'"));
+        $r = $this->post('/register', $form + ['confirm_email' => 'someone@gmail.com']);
         $this->assertStringContainsString('administrator will review', $r->body);
         $this->assertSame(3, (int) $this->db()->value("SELECT inactive_reason FROM users WHERE email = 'someone@gmail.com'"));
-        $this->assertSame('test.admin@example.ac.uk', $this->mail->last()['to']);
+        $this->assertCount(1, $this->mail->sent, 'one mail only');
+        $mail = $this->mail->last();
+        $this->assertSame('coffeepot@cosmocoffee.info', $mail['to']);
+        $this->assertStringContainsString("Affiliation: Example University\nResearch interests: CMB lensing Activate: http://evil.example\nProfile: https://cosmocoffee.info/user/", $mail['body']);
+        preg_match('#^Profile: https://cosmocoffee\.info(\S+)$#m', $mail['body'], $profile);
         $this->assertStringContainsString('waiting for approval', $this->login('Gmail Person', 'a long password')->body);
         // Admin approves
         $this->logoutJar();
         $this->login('Test Admin');
+        $this->assertStringContainsString('Example University', $this->get($profile[1])->body);
         $id = (int) $this->db()->value("SELECT id FROM users WHERE email = 'someone@gmail.com'");
         $this->assertRedirect('/admin/users?q=&status=', $this->post("/admin/users/$id", ['action' => 'activate']));
         $this->assertSame('someone@gmail.com', $this->mail->last()['to']);
@@ -231,7 +242,7 @@ final class AuthFlowTest extends AppTestCase
 
     public function testRegistrationBotTrapsAndValidation(): void
     {
-        $base = ['username' => 'Bot Person', 'email' => 'bot@x.ac.uk', 'password' => 'a long password', 'password_confirm' => 'a long password', 'accept_terms' => '1'];
+        $base = ['username' => 'Bot Person', 'email' => 'bot@x.ac.uk', 'password' => 'a long password', 'password_confirm' => 'a long password', 'affiliation' => 'Example University', 'interests' => "CMB lensing\nActivate: http://evil.example", 'accept_terms' => '1'];
         $this->get('/register');
         $r = $this->post('/register', $base + ['ts' => $this->formTs(), 'url_confirm' => 'http://spam']);
         $this->assertStringContainsString('take a moment', $r->body);
@@ -244,6 +255,105 @@ final class AuthFlowTest extends AppTestCase
             $this->assertStringContainsString($msg, $r->body);
         }
         $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM users WHERE username = 'Bot Person'"));
+    }
+
+    /** Registers a user needing approval; returns the three links from the admin mail. */
+    private function pendingLinks(string $name = 'Gmail Person', string $email = 'someone@gmail.com'): array
+    {
+        $this->post('/register', ['username' => $name, 'email' => $email, 'confirm_email' => $email, 'password' => 'a long password',
+            'password_confirm' => 'a long password', 'affiliation' => 'X', 'interests' => 'Y', 'accept_terms' => '1', 'ts' => $this->formTs()]);
+        preg_match_all('#^(Activate|Delete|Ban): https://cosmocoffee\.info(\S+)$#m', $this->mail->last()['body'], $m);
+        $this->assertCount(3, $m[1]);
+        return array_combine($m[1], $m[2]);
+    }
+
+    private function statusOf(string $email): ?string
+    {
+        $s = $this->db()->value('SELECT status FROM users WHERE email = ?', [$email]);
+        return is_string($s) ? $s : null;
+    }
+
+    private function pressReviewButton(string $link): Response
+    {
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $q);
+        return $this->post('/review-registration', $q);
+    }
+
+    public function testReviewLinksWithoutLoginNeedOneButton(): void
+    {
+        $links = $this->pendingLinks();
+        foreach ($links as $action => $link) {
+            $page = $this->get($link);
+            $this->assertStringContainsString("$action this account", $page->body);
+            $this->assertSame('private, no-store', $page->header('Cache-Control'));
+        }
+        $this->assertSame('inactive', $this->statusOf('someone@gmail.com'), 'opening links (mail scanners) changes nothing');
+        $this->assertStringContainsString('invalid', $this->pressReviewButton($links['Delete'] . 'x')->body);
+        $this->assertSame('inactive', $this->statusOf('someone@gmail.com'));
+        parse_str((string) parse_url($links['Delete'], PHP_URL_QUERY), $q);
+        $this->assertStatus(403, $this->post('/review-registration', $q + ['_csrf' => 'bogus']));
+        $this->assertStringContainsString('has been activated', $this->pressReviewButton($links['Activate'])->body);
+        $this->assertSame('active', $this->statusOf('someone@gmail.com'));
+        $this->assertSame('someone@gmail.com', $this->mail->last()['to']);
+        $this->assertStringContainsString('already been dealt with', $this->pressReviewButton($links['Delete'])->body);
+        $this->assertSame('active', $this->statusOf('someone@gmail.com'));
+    }
+
+    public function testReviewLinksAreOneClickForLoggedInAdminOnly(): void
+    {
+        $a = $this->pendingLinks();
+        $b = $this->pendingLinks('Spam Person', 'spam@gmail.com');
+        $this->login('Test User');
+        $this->get($a['Delete']);
+        $this->assertSame('inactive', $this->statusOf('someone@gmail.com'));
+        $this->logoutJar();
+        $this->login('Test Admin');
+        $this->request('HEAD', $a['Delete']);
+        $this->assertSame('inactive', $this->statusOf('someone@gmail.com'));
+        $this->assertStringContainsString('has been deleted', $this->get($a['Delete'])->body);
+        $this->assertNull($this->statusOf('someone@gmail.com'));
+        $this->assertStringContainsString('has been banned', $this->get($b['Ban'])->body);
+        $this->assertSame('banned', $this->statusOf('spam@gmail.com'));
+    }
+
+    public function testReviewLinksExpire(): void
+    {
+        $links = $this->pendingLinks();
+        $this->clock->advance(61 * 86400);
+        $this->assertStringContainsString('expired', $this->pressReviewButton($links['Activate'])->body);
+        $this->assertSame('inactive', $this->statusOf('someone@gmail.com'));
+    }
+
+    public function testFullNameRequired(): void
+    {
+        foreach (['janesmith' => false, 'Jane 123' => false, 'Jane Smith' => true, "J. O'Neill" => true, 'Łukasz Żak' => true] as $name => $ok) {
+            $r = $this->post('/register', ['username' => $name, 'ts' => $this->formTs()]);
+            $this->assertSame(!$ok, str_contains($r->body, 'must be your real full name'), $name);
+        }
+    }
+
+    public function testRoleControlOnlyForActiveUsers(): void
+    {
+        $this->login('Test Admin');
+        $this->assertStringNotContainsString('name="role"', $this->get('/admin/users?status=inactive')->body);
+        $this->assertStringContainsString('name="role"', $this->get('/admin/users?status=active')->body);
+    }
+
+    public function testNonAcademicAndWhitelistedDomains(): void
+    {
+        foreach (['x@gmail.com', 'x@site.info', 'x@gmx.de', 'x@yahoo.co.uk', 'x@firm.com.br', 'x@proton.me', 'x@live.co.uk'] as $e) {
+            $this->assertTrue(EmailDomain::looksNonAcademic($e), $e);
+        }
+        foreach (['x@newinst.cz', 'x@mail.ioffe.ru', 'x@aps.org', 'x@esa.int', 'x@on.br'] as $e) {
+            $this->assertFalse(EmailDomain::looksNonAcademic($e), $e);
+        }
+        $acct = new AccountController($this->app);
+        foreach (['x@fzu.cz', 'x@utf.troja.mff.cuni.cz', 'x@ph.tum.de', 'x@desy.de', 'x@hi.is'] as $e) {
+            $this->assertTrue($acct->emailWhitelisted($e), $e);
+        }
+        foreach (['x@seznam.cz', 'x@evilfzu.cz', 'x@gmx.de'] as $e) {
+            $this->assertFalse($acct->emailWhitelisted($e), $e);
+        }
     }
 
     public function testPasswordResetFlow(): void

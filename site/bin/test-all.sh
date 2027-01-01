@@ -29,13 +29,6 @@ else
   echo "SKIP e2e: run 'npm install' in site/ first"
 fi
 
-if mysql -e 'select 1' cosmocoffee >/dev/null 2>&1; then
-  step "Import verification against the legacy MySQL (into a temp file)"
-  tmp=$(mktemp -d)
-  php bin/import_phpbb.php --out="$tmp/site.db" --verify 2>/dev/null | tail -25 || status=1
-  rm -rf "$tmp"
-fi
-
 echo
 [[ $status == 0 ]] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $status

@@ -1,0 +1,26 @@
+{% extends 'base.html.twig' %}
+{% set title = 'Review registration' %}
+{% block content %}
+<div class="narrow">
+<h1>{{ title }}</h1>
+{% if message %}
+<p class="message">{{ message }}</p>
+{% elseif u %}
+<dl class="profile">
+  <dt>Name</dt><dd>{{ u.username }}</dd>
+  <dt>Email</dt><dd>{{ u.email }}</dd>
+  <dt>Affiliation</dt><dd>{{ u.affiliation }}</dd>
+  <dt>Research interests</dt><dd>{{ u.interests|nl2br }}</dd>
+</dl>
+<form method="post" action="/review-registration" class="stack-form">
+  <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
+  <input type="hidden" name="u" value="{{ u.id }}"><input type="hidden" name="k" value="{{ k }}">
+  <button type="submit" name="action" value="{{ action }}"{% if action != 'activate' %} class="danger"{% endif %}>{{ action|capitalize }} this account</button>
+</form>
+<p class="small">If you are logged in as an administrator, the links in the email work without this step.</p>
+{% else %}
+<p class="error">This link is invalid or has expired, or the registration has already been dealt with.</p>
+{% endif %}
+<p><a href="/admin/users?status=inactive" rel="nofollow">Inactive users</a></p>
+</div>
+{% endblock %}

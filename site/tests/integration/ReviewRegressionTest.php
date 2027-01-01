@@ -89,7 +89,7 @@ final class ReviewRegressionTest extends AppTestCase
         preg_match('/name="ts" value="([^"]+)"/', $page->body, $m);
         $this->clock->advance(10);
         $r = $this->post('/register', ['username' => 'Mail Fail', 'email' => 'mf@x.ac.uk', 'password' => 'a long password',
-            'password_confirm' => 'a long password', 'accept_terms' => '1', 'ts' => $m[1]]);
+            'password_confirm' => 'a long password', 'affiliation' => 'X', 'interests' => 'Y', 'accept_terms' => '1', 'ts' => $m[1]]);
         $this->assertSame(200, $r->status);
         $this->get('/forgot-password');
         $this->assertSame(200, $this->post('/forgot-password', ['username' => 'Test User'])->status);

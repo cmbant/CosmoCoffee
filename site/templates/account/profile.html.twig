@@ -18,6 +18,7 @@
   </div>
   <h2>About you</h2>
   <label>Research interests <textarea name="interests" rows="3">{{ profile.interests|default('') }}</textarea></label>
+  <label>Affiliation <input type="text" name="affiliation" value="{{ profile.affiliation|default('') }}" maxlength="200"></label>
   <label>Occupation <input type="text" name="occupation" value="{{ profile.occupation|default('') }}"></label>
   <label>Location <input type="text" name="location" value="{{ profile.location|default('') }}"></label>
   <label>Website <input type="url" name="website" value="{{ profile.website|default('') }}" placeholder="https://"></label>

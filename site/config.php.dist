@@ -15,6 +15,7 @@ return [
     'ads_key' => '',                                 // NASA ADS API token for /bibtex
     'max_upload' => 4 * 1024 * 1024,                 // stored attachment size limit
     'max_image_upload' => 16 * 1024 * 1024,          // images accepted up to this, then scaled to <= 2000 px
+    'admin_email' => '',                             // gets registrations to approve; '' = the CoffeePot account's address
     'mail_transport' => 'smtp',
     'smtp' => [
         'host' => 'cosmocoffee.mail.pairserver.com',

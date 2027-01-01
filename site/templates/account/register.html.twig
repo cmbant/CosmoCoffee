@@ -3,17 +3,26 @@
 {% block content %}
 <div class="narrow">
 <h1>Register</h1>
-{% if errors is defined %}<ul class="error">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if errors is defined and errors %}<ul class="error">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 <div class="terms box">{{ terms|raw }}</div>
 <form method="post" action="/register" class="stack-form">
   <input type="hidden" name="_csrf" value="{{ anon_csrf }}">
   <input type="hidden" name="ts" value="{{ form_ts }}">
-  <label>Full name (also your username) <input type="text" name="username" value="{{ form.username|default('') }}" maxlength="40" required autocomplete="name"></label>
-  <label>Email (institutional addresses are activated automatically) <input type="email" name="email" value="{{ form.email|default('') }}" maxlength="100" required autocomplete="email"></label>
+  <label>Real full name (first and last name; this is your username) <input type="text" name="username" value="{{ form.username|default('') }}" maxlength="40" pattern="\s*\S+\s+\S.*" title="Your real full name: first and last name, separated by a space" required autocomplete="name"></label>
+  <label>Academic email (recognised institutional addresses can be activated immediately) <input type="email" name="email" value="{{ form.email|default('') }}" maxlength="100" required autocomplete="email"></label>
+  {% if warn_email|default('') %}
+  <div class="error">
+    <p><b>{{ warn_email }}</b> does not look like an academic address. Please use the email address of your university or institute if you have one.</p>
+    <label class="check"><input type="checkbox" name="confirm_email" value="{{ warn_email }}"{% if email_confirmed %} checked{% endif %}> I have no academic address: register with this one (an administrator will review it)</label>
+    <p>Then enter your password again below.</p>
+  </div>
+  {% endif %}
+  <label>Affiliation (university or institute) <input type="text" name="affiliation" value="{{ form.affiliation|default('') }}" maxlength="200" required autocomplete="organization"></label>
+  <label>Research interests <textarea name="interests" rows="3" maxlength="2000" required>{{ form.interests|default('') }}</textarea></label>
   <label>Password (at least 8 characters) <input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
   <label>Confirm password <input type="password" name="password_confirm" minlength="8" required autocomplete="new-password"></label>
   <label class="hp" aria-hidden="true">Leave empty <input type="text" name="url_confirm" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore></label>
-  <label class="check"><input type="checkbox" name="accept_terms" value="1" required> I agree to the terms of use above</label>
+  <label class="check"><input type="checkbox" name="accept_terms" value="1" required{% if form.accept_terms|default(false) %} checked{% endif %}> I agree to the terms of use above</label>
   <button type="submit">Register</button>
 </form>
 </div>

@@ -1,0 +1,4 @@
+It's a problem with the make rules.  Try commenting out the lines:
+[code]%.o: %.F90
+   $(F90) $(FFLAGS) $(INCS) -c -o $@ $<[/code]
+...so that you only have one rule to make the .o files.

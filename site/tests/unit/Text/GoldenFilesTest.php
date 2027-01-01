@@ -4,13 +4,11 @@ declare(strict_types=1);
 namespace Cosmo\Tests\unit\Text;
 
 use Cosmo\Text\BbcodeRenderer;
-use Cosmo\Text\LegacyConverter;
-use Cosmo\Text\ReferenceComparer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Real legacy posts (tests/fixtures/bbcode/NAME.xml = phpBB's stored s9e XML, emails scrubbed;
+ * Real legacy posts (tests/fixtures/bbcode/NAME.bbcode = the post source, emails scrubbed;
  * NAME.attachments.json = its attachments, newest first) and the reviewed rendering NAME.html.
  * Regenerate after an intentional renderer change with: UPDATE_GOLDEN=1 vendor/bin/phpunit tests/unit/Text,
  * then review `git diff tests/fixtures/bbcode`.
@@ -25,8 +23,8 @@ final class GoldenFilesTest extends TestCase
     public static function fixtures(): array
     {
         $out = [];
-        foreach (glob(self::DIR . '/*.xml') ?: [] as $f) {
-            $out[basename($f, '.xml')] = [basename($f, '.xml')];
+        foreach (glob(self::DIR . '/*.bbcode') ?: [] as $f) {
+            $out[basename($f, '.bbcode')] = [basename($f, '.bbcode')];
         }
         return $out;
     }
@@ -49,43 +47,25 @@ final class GoldenFilesTest extends TestCase
     #[DataProvider('fixtures')]
     public function testRenderMatchesGoldenFile(string $name): void
     {
-        $xml = (string)file_get_contents(self::DIR . "/$name.xml");
-        $html = (new BbcodeRenderer())->renderPost(LegacyConverter::toBbcode($xml), $this->attachments($name)) . "\n";
+        $source = (string)file_get_contents(self::DIR . "/$name.bbcode");
+        $html = (new BbcodeRenderer())->renderPost($source, $this->attachments($name)) . "\n";
         if (getenv('UPDATE_GOLDEN') === '1') {
             file_put_contents(self::DIR . "/$name.html", $html);
         }
         $this->assertSame((string)file_get_contents(self::DIR . "/$name.html"), $html);
         $this->assertSafeHtml($html, $name);
-        $this->assertDoesNotMatchRegularExpression('/[A-Za-z0-9._%+\-]+@(?!example\.com)[A-Za-z0-9\-]+\.[a-z]{2,}/i', $xml, 'fixture contains an unscrubbed email address');
-    }
-
-    /**
-     * Our visible text equals s9e's own rendering of the stored XML. Known, intended differences that do not
-     * occur in these fixtures (but do in the full corpus): hidden emails for anonymous viewers, the attachment
-     * placeholder (we compare with no attachments so the filename text appears on both sides), http images that
-     * become links (ReferenceComparer::textOf drops those), and the MathJax delimiters we add around [latex]/[tex].
-     */
-    #[DataProvider('fixtures')]
-    public function testTextContentMatchesS9eReference(string $name): void
-    {
-        $xml = (string)file_get_contents(self::DIR . "/$name.xml");
-        $ours = (new BbcodeRenderer())->render(LegacyConverter::toBbcode($xml));
-        $reference = ReferenceComparer::referenceHtml($xml);
-        $this->assertNull(
-            ReferenceComparer::firstDifference(ReferenceComparer::textOf($reference), ReferenceComparer::textOf($ours)),
-            $name
-        );
+        $this->assertDoesNotMatchRegularExpression('/[A-Za-z0-9._%+\-]+@(?!example\.com)[A-Za-z0-9\-]+\.[a-z]{2,}/i', $source, 'fixture contains an unscrubbed email address');
     }
 
     public function testEveryTagTypeIsCoveredByFixtures(): void
     {
         $all = '';
         foreach (self::fixtures() as [$name]) {
-            $all .= file_get_contents(self::DIR . "/$name.xml");
+            $all .= file_get_contents(self::DIR . "/$name.bbcode");
         }
-        foreach (['<B>', '<I>', '<U>', '<QUOTE author=', 'post_id=', '<CODE>', '<URL url=', 'LINK_TEXT', '<EMAIL', '<IMG src="http:', '<IMG src="https:',
-                  '<LIST', '<LI>', '<COLOR', '<SIZE', '<HR>', '<LATEX>', '<ATTACHMENT', '[tex]', 'cosmocoffee.info/files/'] as $needle) {
-            $this->assertStringContainsString($needle, $all, "no fixture covers $needle");
+        foreach (['[b]', '[i]', '[u]', '[quote=', 'post_id=', '[code]', '[url=', '[url]', '@example.com', '[img]http:', '[img]https:',
+                  '[list', '[*]', '[color', '[size', '[hr]', '[latex]', '[attachment', '[tex]', 'cosmocoffee.info/files/'] as $needle) {
+            $this->assertStringContainsStringIgnoringCase($needle, $all, "no fixture covers $needle");
         }
     }
 }

@@ -33,12 +33,46 @@ test.beforeAll(async ({ request }) => {
   await request.delete(`${MAILPIT}/api/v1/messages`);
 });
 
+test('register with a non-academic address: warning, then approval link', async ({ page, request }) => {
+  await page.goto('/register');
+  await page.fill('input[name=username]', 'Webmail');
+  await page.fill('input[name=email]', 'webmail.person@gmail.com');
+  await page.fill('input[name=affiliation]', 'Example University');
+  await page.fill('textarea[name=interests]', 'CMB');
+  const passwords = async () => {
+    await page.fill('input[name=password]', 'a long e2e password');
+    await page.fill('input[name=password_confirm]', 'a long e2e password');
+  };
+  await passwords();
+  await page.check('input[name=accept_terms]');
+  await page.waitForTimeout(3200);
+  const submit = page.locator('form[action="/register"] button[type=submit]');
+  await submit.click(); // blocked by the browser: no surname
+  expect(await page.locator('input[name=username]').evaluate((e) => e.validity.patternMismatch)).toBe(true);
+  await page.fill('input[name=username]', 'Webmail Person');
+  await submit.click();
+  await expect(page.locator('main')).toContainText('does not look like an academic address');
+  await shot(page, 'register-warning');
+  await passwords();
+  await page.check('input[name=confirm_email]');
+  await submit.click();
+  await expect(page.locator('main')).toContainText('administrator will review');
+  const text = await mailTo(request, 'coffeepot@cosmocoffee.info');
+  const link = text.match(/Activate: (\S+)/)[1];
+  await page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  await shot(page, 'review-registration');
+  await page.click('text=Activate this account');
+  await expect(page.locator('main')).toContainText('has been activated');
+});
+
 test('register, activate by email, stay logged in across browser restarts', async ({ browser, request }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto('/register');
   await page.fill('input[name=username]', 'E2E Person');
   await page.fill('input[name=email]', 'e2e.person@example.ac.uk');
+  await page.fill('input[name=affiliation]', 'Example University');
+  await page.fill('textarea[name=interests]', 'CMB');
   await page.fill('input[name=password]', 'a long e2e password');
   await page.fill('input[name=password_confirm]', 'a long e2e password');
   await page.check('input[name=accept_terms]');

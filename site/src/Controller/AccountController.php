@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace Cosmo\Controller;
 
 use Cosmo\Arxiv\KeywordMatcher;
+use Cosmo\Auth\AccountActions;
 use Cosmo\Auth\Csrf;
+use Cosmo\Auth\EmailDomain;
 use Cosmo\Auth\LoginTokens;
 use Cosmo\Http\HttpException;
 use Cosmo\Http\Request;
@@ -126,6 +128,9 @@ final class AccountController extends Controller
         $form = [
             'username' => trim(preg_replace('/\s+/u', ' ', $r->p('username')) ?? ''),
             'email' => trim($r->p('email')),
+            'affiliation' => self::oneLine($r->p('affiliation'), 200),
+            'interests' => mb_substr(trim($r->p('interests')), 0, 2000),
+            'accept_terms' => $r->p('accept_terms') !== '',
         ];
         $errors = [];
         // Bot traps: honeypot field and minimum fill time (signed timestamp).
@@ -134,7 +139,9 @@ final class AccountController extends Controller
         }
         $u = $form['username'];
         if (mb_strlen($u) < 3 || mb_strlen($u) > 40) {
-            $errors[] = 'Your username should be your full name (e.g. First Last), 3 to 40 characters.';
+            $errors[] = 'Your username must be your real full name (e.g. First Last), 3 to 40 characters.';
+        } elseif (!preg_match('/\p{L}\S*\s.*\p{L}/u', $u)) {
+            $errors[] = 'Your username must be your real full name: first name and last name, separated by a space (e.g. First Last).';
         } elseif (preg_match('/[<>"\x00-\x1f\/\\\\@]/u', $u)) {
             $errors[] = 'The username contains characters that are not allowed.';
         } elseif ($db->value('SELECT 1 FROM users WHERE username_clean = ?', [self::cleanUsername($u)])) {
@@ -146,22 +153,35 @@ final class AccountController extends Controller
         } elseif ($db->value('SELECT 1 FROM users WHERE email_clean = ?', [mb_strtolower($email)])) {
             $errors[] = 'An account with that email address already exists. Use "Forgot password" if you cannot log in.';
         }
+        if ($form['affiliation'] === '') {
+            $errors[] = 'Please enter your affiliation (university or institute).';
+        }
+        if ($form['interests'] === '') {
+            $errors[] = 'Please enter your research interests.';
+        }
         $pw = $r->p('password');
         if (strlen($pw) < self::MIN_PASSWORD) {
             $errors[] = 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
         } elseif ($pw !== $r->p('password_confirm')) {
             $errors[] = 'The passwords do not match.';
         }
-        if ($r->p('accept_terms') === '') {
+        if (!$form['accept_terms']) {
             $errors[] = 'You must accept the terms of use.';
         }
-        if ($errors) {
-            return $this->anonForm($r, 'account/register.html.twig', ['form' => $form, 'errors' => $errors, 'terms' => self::TERMS]);
+        $whitelisted = $this->emailWhitelisted($email);
+        // .com, .info, webmail...: ask once for an academic address; ticking the box (for this same address) goes ahead.
+        $warn = filter_var($email, FILTER_VALIDATE_EMAIL) && !$whitelisted && EmailDomain::looksNonAcademic($email);
+        $confirmed = mb_strtolower($r->p('confirm_email')) === mb_strtolower($email);
+        if ($errors || ($warn && !$confirmed)) {
+            $vars = ['form' => $form, 'errors' => $errors, 'terms' => self::TERMS, 'warn_email' => $warn ? $email : '', 'email_confirmed' => $confirmed];
+            if ($this->validFormTime($r->p('ts'))) {
+                $vars['form_ts'] = $r->p('ts'); // already waited: a password manager may refill the form quickly
+            }
+            return $this->anonForm($r, 'account/register.html.twig', $vars);
         }
         $now = $this->app->clock->now();
-        $whitelisted = $this->emailWhitelisted($email);
         try {
-            $id = $this->insertUser($db, $u, $email, $pw, $now, $whitelisted);
+            $id = $this->insertUser($db, $form, $pw, $now, $whitelisted);
         } catch (\PDOException) {
             return $this->anonForm($r, 'account/register.html.twig', ['form' => $form, 'errors' => ['That username is already taken.'], 'terms' => self::TERMS]);
         }
@@ -173,26 +193,70 @@ final class AccountController extends Controller
                 . "If you did not register, you can ignore this email.\n\n-- CosmoCoffee\n", $u);
             $msg = 'Thank you for registering. We have sent an activation link to ' . $email . '.';
         } else {
-            foreach ($db->all("SELECT email, username FROM users WHERE role = 'admin' AND status = 'active' AND email <> ''") as $a) {
-                $this->sendMail($a['email'], 'CosmoCoffee: new registration needs approval',
-                    "A new user registered with an email domain that is not on the whitelist:\n\n  $u <$email>\n\n"
-                    . "Approve or delete it at " . $this->app->baseUrl() . "/admin/users?status=inactive\n", $a['username']);
-            }
+            $this->sendApprovalMail($id, $form);
             $msg = 'Thank you for registering. Your email domain is not on our automatic list, so an administrator will review and activate your account.';
         }
         return $this->render($r, 'message.html.twig', ['title' => 'Registration', 'message' => $msg, 'noindex' => true]);
     }
 
-    private function insertUser(\Cosmo\Db\Database $db, string $u, string $email, string $pw, int $now, bool $whitelisted): int
+    /** Tell the site admin about a registration to approve, with signed links that need no login. */
+    private function sendApprovalMail(int $id, array $form): void
     {
-        return $db->tx(function () use ($db, $u, $email, $pw, $now, $whitelisted) {
+        $actions = new AccountActions($this->app);
+        $u = $this->app->db()->one('SELECT * FROM users WHERE id = ?', [$id]);
+        $link = fn (string $action) => $this->app->baseUrl() . '/review-registration?' . http_build_query(['u' => $id, 'action' => $action, 'k' => $actions->reviewSignature($u)]);
+        // User text is flattened to one line each so that it cannot imitate the links below it.
+        $this->sendMail($actions->adminEmail(), 'CosmoCoffee: new registration needs approval',
+            "A new user registered with an email domain that is not on the whitelist:\n\n"
+            . "Name: {$form['username']}\nEmail: {$form['email']}\nAffiliation: {$form['affiliation']}\n"
+            . 'Research interests: ' . self::oneLine($form['interests'], 2000) . "\n"
+            . 'Profile: ' . $this->app->baseUrl() . "/user/$id\n\n"
+            . "Activate: {$link('activate')}\n\nDelete: {$link('delete')}\n\nBan: {$link('ban')}\n\n"
+            . 'All inactive users: ' . $this->app->baseUrl() . "/admin/users?status=inactive\n");
+    }
+
+    /**
+     * Links in the approval mail. An admin who is logged in gets the action done by the click itself; anyone else
+     * holding the link gets a button to press, so that mail link scanners cannot activate or delete accounts.
+     */
+    public function reviewRegistration(Request $r): Response
+    {
+        $post = $r->isPost();
+        if ($post) {
+            $this->checkAnonCsrf($r);
+        }
+        $action = $post ? $r->p('action') : $r->q('action');
+        $done = ['activate' => 'activated', 'ban' => 'banned', 'delete' => 'deleted'][$action] ?? null;
+        if ($done === null) {
+            throw new HttpException(400);
+        }
+        $key = $post ? $r->p('k') : $r->q('k');
+        $actions = new AccountActions($this->app);
+        $u = $actions->pendingForReview($post ? $r->pInt('u') : $r->qInt('u'), $key);
+        $vars = ['u' => $u, 'k' => $key, 'action' => $action, 'message' => ''];
+        if ($u !== null && ($post || ($r->method === 'GET' && $this->app->session->isAdmin()))) {
+            $actions->$action($u);
+            $vars['message'] = $u['username'] . ' <' . $u['email'] . '> has been ' . $done . '.';
+        }
+        return $this->anonForm($r, 'account/review.html.twig', $vars);
+    }
+
+    private static function oneLine(string $s, int $max): string
+    {
+        return mb_substr(trim(preg_replace('/[\s\p{C}\p{Z}]+/u', ' ', $s) ?? ''), 0, $max);
+    }
+
+    private function insertUser(\Cosmo\Db\Database $db, array $form, string $pw, int $now, bool $whitelisted): int
+    {
+        return $db->tx(function () use ($db, $form, $pw, $now, $whitelisted) {
+            ['username' => $u, 'email' => $email] = $form;
             $db->run(
                 "INSERT INTO users (username, username_clean, email, email_clean, password_hash, status, inactive_reason, role, registered, accept_date)
                  VALUES (?,?,?,?,?, 'inactive', ?, 'user', ?, ?)",
                 [$u, self::cleanUsername($u), $email, mb_strtolower($email), $this->app->hasher->hash($pw), $whitelisted ? 1 : 3, $now, $now]
             );
             $id = $db->lastId();
-            $db->run('INSERT INTO user_profile (user_id) VALUES (?)', [$id]);
+            $db->run('INSERT INTO user_profile (user_id, affiliation, interests) VALUES (?,?,?)', [$id, $form['affiliation'], $form['interests']]);
             return $id;
         });
     }
@@ -390,6 +454,7 @@ final class AccountController extends Controller
             'arxives' => implode(',', array_values(array_intersect($wanted, ArxivController::CATEGORIES))),
             'keywords' => implode(', ', Settings::toList(mb_substr($r->p('keywords'), 0, 4000))),
             'interests' => mb_substr(trim($r->p('interests')), 0, 2000),
+            'affiliation' => self::oneLine($r->p('affiliation'), 200),
             'occupation' => mb_substr(trim($r->p('occupation')), 0, 500),
             'location' => mb_substr(trim($r->p('location')), 0, 200),
             'website' => mb_substr(trim($r->p('website')), 0, 200),
@@ -416,10 +481,10 @@ final class AccountController extends Controller
         }
         $db = $this->app->db();
         $db->tx(function () use ($db, $user, $form, $signature) {
-            $db->run('INSERT INTO user_profile (user_id, arxives, keywords, interests, occupation, location, website) VALUES (?,?,?,?,?,?,?)
+            $db->run('INSERT INTO user_profile (user_id, arxives, keywords, interests, affiliation, occupation, location, website) VALUES (?,?,?,?,?,?,?,?)
                       ON CONFLICT(user_id) DO UPDATE SET arxives = excluded.arxives, keywords = excluded.keywords, interests = excluded.interests,
-                      occupation = excluded.occupation, location = excluded.location, website = excluded.website',
-                [$user['id'], $form['arxives'], $form['keywords'], $form['interests'], $form['occupation'], $form['location'], $form['website']]);
+                      affiliation = excluded.affiliation, occupation = excluded.occupation, location = excluded.location, website = excluded.website',
+                [$user['id'], $form['arxives'], $form['keywords'], $form['interests'], $form['affiliation'], $form['occupation'], $form['location'], $form['website']]);
             $db->run('UPDATE users SET signature = ?, signature_html = ? WHERE id = ?', [$signature, $this->app->renderer()->render($signature), $user['id']]);
         });
         return $this->redirect('/account?msg=saved');
@@ -512,7 +577,7 @@ final class AccountController extends Controller
         $this->app->session->addCookie(Csrf::ANON_COOKIE, $token, ['path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
         $now = $this->app->clock->now();
         $vars['anon_csrf'] = $this->app->session->loggedIn() ? $this->app->session->csrf : $token;
-        $vars['form_ts'] = $now . '.' . substr(hash_hmac('sha256', 'ts|' . $now, (string) $this->app->config['secret']), 0, 16);
+        $vars['form_ts'] ??= $now . '.' . substr(hash_hmac('sha256', 'ts|' . $now, (string) $this->app->config['secret']), 0, 16);
         $vars['noindex'] = true;
         return $this->render($r, $template, $vars, $status);
     }
