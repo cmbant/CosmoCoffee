@@ -190,6 +190,18 @@ final class AuthFlowTest extends AppTestCase
         $this->assertGreaterThan(0, (int) $this->db()->value('SELECT accept_date FROM users WHERE id = ?', [$m[1]]));
     }
 
+    public function testActivationLinkOfAnActiveAccountDoesNotLogIn(): void
+    {
+        $this->post('/register', ['username' => 'Early Bird', 'email' => 'early@physics.example.ac.uk', 'password' => 'a long password',
+            'password_confirm' => 'a long password', 'affiliation' => 'Example University', 'interests' => "CMB lensing\nActivate: http://evil.example", 'accept_terms' => '1', 'url_confirm' => '', 'ts' => $this->formTs()]);
+        preg_match('#/activate\?u=(\d+)&k=([\w-]+)#', $this->mail->last()['body'], $m);
+        $this->db()->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ?", [$m[1]]);
+        $r = $this->post('/activate', ['u' => $m[1], 'k' => $m[2]]);
+        $this->assertStatus(200, $r);
+        $this->assertStringContainsString('already active', $r->body);
+        $this->assertArrayNotHasKey('cc_login', $this->jar);
+    }
+
     public function testAdminDeactivationSurvivesAnOldActivationLink(): void
     {
         $this->post('/register', ['username' => 'Old Link', 'email' => 'old@physics.example.ac.uk', 'password' => 'a long password',
@@ -388,6 +400,8 @@ final class AuthFlowTest extends AppTestCase
     {
         $r = $this->get('/app.php/user/reset_password?u=900005&token=legacyresettoken');
         $this->assertRedirect('/reset-password?u=900005&token=legacyresettoken', $r, 301);
+        $this->assertSame('private, no-store', $r->header('Cache-Control'));
+        $this->assertSame('no-referrer', $r->header('Referrer-Policy'));
         $this->assertStringContainsString('Set password and log in', $this->get($r->header('Location'))->body);
         $r = $this->post('/reset-password', ['u' => '900005', 'token' => 'legacyresettoken', 'password' => 'brand new pass', 'password_confirm' => 'brand new pass']);
         $this->assertRedirect('/account?msg=reset', $r);
@@ -416,6 +430,68 @@ final class AuthFlowTest extends AppTestCase
         $this->assertStatus(200, $this->get('/account'));
         $this->jar = $first;
         $this->assertSame(302, $this->get('/account')->status, 'other device signed out');
+    }
+
+    public function testCredentialChangesInvalidateOutstandingLinks(): void
+    {
+        $this->login();
+        foreach (['email' => ['email' => 'new@example.ac.uk'],
+                  'password' => ['password' => 'another password', 'password_confirm' => 'another password']] as $path => $fields) {
+            $this->post('/forgot-password', ['username' => 'Test User']);
+            preg_match('#/reset-password\?u=(\d+)&token=([\w-]+)#', $this->mail->last()['body'], $m);
+            $form = $this->get($m[0]);
+            $this->assertSame('no-referrer', $form->header('Referrer-Policy'));
+            $this->assertStringContainsString('action="/reset-password"', $form->body);
+            $this->assertStatus(303, $this->post('/account/' . $path, $fields + ['current_password' => self::PASSWORD]));
+            $this->assertStatus(400, $this->post('/reset-password', ['u' => $m[1], 'token' => $m[2],
+                'password' => 'obsolete link', 'password_confirm' => 'obsolete link']));
+        }
+    }
+
+    public function testInvalidNewPasswordsLeaveAccountUnchanged(): void
+    {
+        $this->login();
+        $hash = fn () => $this->db()->value("SELECT password_hash FROM users WHERE username = 'Test User'");
+        $before = $hash();
+        foreach ([[str_repeat('x', 73), 'shorter password'], ["abcdefgh\0xyz", 'invalid character'], ['éééé', 'at least 8 characters']] as [$pw, $msg]) {
+            $r = $this->post('/account/password', ['current_password' => self::PASSWORD, 'password' => $pw, 'password_confirm' => $pw]);
+            $this->assertStatus(400, $r);
+            $this->assertStringContainsString($msg, $r->body);
+        }
+        $this->assertSame($before, $hash());
+    }
+
+    /** The stored hash changes between reading the account and creating the session. */
+    public function testPasswordHashChangedDuringLogin(): void
+    {
+        foreach ([self::PASSWORD => 303, 'a different password' => 409] as $newPassword => $status) {
+            $this->logoutJar();
+            $this->get('/login');
+            $new = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 4]);
+            $fired = false;
+            $clock = new class(self::NOW, function () use ($new, &$fired) {
+                // RateLimiter::blocked() runs after login() has read the account.
+                if (!$fired && in_array('blocked', array_column(debug_backtrace(), 'function'), true)) {
+                    $fired = true;
+                    $this->db()->run("UPDATE users SET password_hash = ? WHERE username = 'Test User'", [$new]);
+                }
+            }) implements \Cosmo\Clock {
+                public function __construct(private int $t, private \Closure $hook) {}
+                public function now(): int
+                {
+                    ($this->hook)();
+                    return $this->t;
+                }
+            };
+            $this->db()->run("UPDATE users SET password_hash = ? WHERE username = 'Test User'",
+                [password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 5])]);
+            $this->app = new \Cosmo\App($this->app->config, $clock, $this->mail);
+            $r = $this->post('/login', ['username' => 'Test User', 'password' => self::PASSWORD, 'redirect' => '/']);
+            $this->assertTrue($fired);
+            $this->assertStatus($status, $r);
+            $this->assertSame($status === 303, isset($this->jar['cc_login']));
+            $this->assertSame($new, $this->db()->value("SELECT password_hash FROM users WHERE username = 'Test User'"), 'newer hash kept');
+        }
     }
 
     public function testPasswordChangeSignsOutOtherDevices(): void

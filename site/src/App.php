@@ -137,6 +137,8 @@ final class App
     {
         $start = microtime(true);
         $this->session = new Session();
+        // Topic visibility changes at midnight UTC, including in feeds and listings.
+        $midnight = (intdiv($this->clock->now(), 86400) + 1) * 86400;
         $cacheStatus = '-';
         $ranges = ClientIp::loadRanges($this->config['var_dir'] . '/cloudflare_ips.txt');
         $this->ip = (new ClientIp($ranges))->resolve($r->remoteAddr(), $r->header('cf-connecting-ip'));
@@ -156,7 +158,7 @@ final class App
                     if ($hit !== null) {
                         $cacheStatus = 'HIT';
                         $r->attributes['cache_ttl'] = $hit['ttl']; // keeps the CDN's s-maxage in line with what is left
-                        $resp = new Response($hit['body'], 200, ['Content-Type' => $hit['type'], 'X-Cache' => 'HIT', 'Age' => (string) $hit['age']]);
+                        $resp = new Response($hit['body'], 200, ['Content-Type' => $hit['type'], 'X-Cache' => 'HIT']);
                     } else {
                         $cacheStatus = 'MISS';
                         $isFile = (bool) preg_match('#^/(files/|download/file\.php|cosmo_files\.php)#', $r->path);
@@ -170,8 +172,10 @@ final class App
                     $resp = $this->dispatch($r);
                     if ($anonymous && $r->isGetLike() && $resp->status === 200 && isset($r->attributes['cache_ttl'])
                         && !$this->session->loggedIn() && !$this->session->cookies) {
+                        $now = $this->clock->now();
+                        $r->attributes['cache_ttl'] = min(max(0, $midnight - $now), $r->attributes['cache_ttl']);
                         $this->pageCache()->put($this->cacheKey($r), $resp->header('Content-Type') ?? 'text/html; charset=utf-8',
-                            $resp->body, (int) $r->attributes['cache_ttl'], $this->clock->now());
+                            $resp->body, (int) $r->attributes['cache_ttl'], $now);
                         $resp->setHeader('X-Cache', 'MISS');
                     }
                 }
@@ -189,7 +193,7 @@ final class App
             $resp = $this->errorPage(500, 'Sorry, something went wrong.' . ($msg !== '' ? "\n\n" . $msg : ''));
         }
 
-        $this->finalize($r, $resp);
+        $this->finalize($r, $resp, max(0, $midnight - $this->clock->now()));
         $this->logRequest($r, $resp, $cacheStatus, $start);
         return $resp;
     }
@@ -253,13 +257,14 @@ final class App
     }
 
     /** Headers common to all responses; cookies from the session; cache policy. */
-    private function finalize(Request $r, Response $resp): void
+    private function finalize(Request $r, Response $resp, int $untilMidnight): void
     {
         foreach ($this->session->cookies as $c) {
             $resp->cookies[] = $c;
         }
         $resp->setHeader('X-Content-Type-Options', 'nosniff');
-        $resp->setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        $sensitive = $r->hasQ('token') || $r->hasQ('k');
+        $resp->setHeader('Referrer-Policy', $sensitive ? 'no-referrer' : 'strict-origin-when-cross-origin');
         if ($resp->header('X-Frame-Options') === null) {
             $resp->setHeader('X-Frame-Options', 'SAMEORIGIN');
         }
@@ -278,14 +283,17 @@ final class App
                 "object-src 'none'",
             ]));
         }
-        if ($resp->header('Cache-Control') === null) {
+        if ($sensitive) {
+            $resp->setHeader('Cache-Control', 'private, no-store');
+        } elseif ($resp->header('Cache-Control') === null) {
             if ($this->session->loggedIn() || $resp->cookies || !$this->isAnonymousRequest($r) || $r->isPost()) {
                 $resp->setHeader('Cache-Control', 'private, no-store');
             } elseif ($resp->status >= 500) {
                 $resp->setHeader('Cache-Control', 'no-store');
             } elseif ($resp->status === 200) {
-                $ttl = (int) ($r->attributes['cache_ttl'] ?? 60);
-                $resp->setHeader('Cache-Control', 'public, max-age=60, s-maxage=' . max(60, $ttl));
+                // The time left, not the original lifetime, so no Age header is sent with page cache hits.
+                $ttl = min($untilMidnight, (int) ($r->attributes['cache_ttl'] ?? 60));
+                $resp->setHeader('Cache-Control', 'public, max-age=' . min(60, $ttl) . ', s-maxage=' . $ttl);
             } elseif ($resp->status === 301) {
                 $resp->setHeader('Cache-Control', 'public, max-age=86400');
             } elseif ($resp->status === 404 || $resp->status === 410) {

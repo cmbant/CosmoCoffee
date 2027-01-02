@@ -368,6 +368,20 @@ final class ForumTest extends AppTestCase
         $as('Test Argon');
         $this->assertStringContainsString('7 Aug 2026. <a href="/post/' . $post . '/edit" rel="nofollow">Change the date</a>', $this->get("/topic/$topic")->body);
 
+        // Keep the page cache warm across midnight.
+        $as(null);
+        $this->clock->advance(50);
+        $this->assertSame('public, max-age=10, s-maxage=10', $this->get("/topic/$topic")->header('Cache-Control'));
+        $this->assertStringContainsString('Zyxjob postdoc', $this->get('/feed')->body);
+        $this->clock->advance(9);
+        $hit = $this->get("/topic/$topic");
+        $this->assertSame('HIT', $hit->header('X-Cache'));
+        $this->assertSame('public, max-age=1, s-maxage=1', $hit->header('Cache-Control'));
+        $this->assertNull($hit->header('Age'));
+        $this->clock->advance(1);
+        $this->assertStatus(410, $this->get("/topic/$topic"));
+        $this->assertStringNotContainsString('Zyxjob postdoc', $this->get('/feed')->body);
+
         // Expired: gone for other users and anonymous visitors
         $this->clock->set((int) strtotime('2026-08-08 00:00:01 UTC'));
         foreach ([null, 'Test User'] as $who) {

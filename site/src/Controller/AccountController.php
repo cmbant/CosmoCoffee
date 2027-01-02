@@ -78,13 +78,27 @@ final class AccountController extends Controller
                     : 'Your account is not active yet. Please follow the activation link sent by email, or use "Forgot password" to activate it.';
                 return $this->loginError($r, $msg, $login, $redirect, $userKeys);
             }
-            if ($this->app->hasher->needsRehash($hash)) {
-                $this->app->db()->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->app->hasher->hash($password), $u['id']]);
-            }
+            // Keep expensive hashing outside the write lock. A reset during verification
+            // must prevent both a stale password upgrade and creation of a new session.
+            $upgrade = $this->app->hasher->needsRehash($hash) && strlen($password) <= 72 && !str_contains($password, "\0")
+                ? $this->app->hasher->hash($password) : null;
+            $db = $this->app->db();
+            $db->tx(function () use ($db, $u, $hash, $password, $upgrade, $persistent, $r) {
+                $current = $this->app->auth()->activeUser((int) $u['id']);
+                $unchanged = $current && $current['password_hash'] === $hash;
+                // A double-submitted login may just have upgraded the hash: the same password is still fine.
+                if (!$current || (!$unchanged && !$this->app->hasher->verify($password, (string) $current['password_hash']))) {
+                    throw new HttpException(409, 'Account changed. Please log in again.');
+                }
+                if ($unchanged && $upgrade !== null) {
+                    $db->run('UPDATE users SET password_hash = ? WHERE id = ?', [$upgrade, $u['id']]);
+                    $current['password_hash'] = $upgrade;
+                }
+                $this->app->auth()->login($this->app->session, $current, $persistent, $r, $this->app->ip);
+            });
             foreach ($userKeys as $k) {
                 $this->app->rateLimiter()->reset('login_user', $k);
             }
-            $this->app->auth()->login($this->app->session, $u, $persistent, $r, $this->app->ip);
             return $this->redirect($redirect);
         }
         return $this->loginError($r, $error, $login, $redirect, $userKeys);
@@ -160,10 +174,8 @@ final class AccountController extends Controller
             $errors[] = 'Please enter your research interests.';
         }
         $pw = $r->p('password');
-        if (strlen($pw) < self::MIN_PASSWORD) {
-            $errors[] = 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
-        } elseif ($pw !== $r->p('password_confirm')) {
-            $errors[] = 'The passwords do not match.';
+        if (($error = self::passwordError($pw, $r->p('password_confirm'))) !== '') {
+            $errors[] = $error;
         }
         if (!$form['accept_terms']) {
             $errors[] = 'You must accept the terms of use.';
@@ -327,17 +339,24 @@ final class AccountController extends Controller
         $this->checkAnonCsrf($r);
         $this->throttle('reset', $this->app->ip);
         $uid = $r->pInt('u');
-        $tok = $this->findUserToken($uid, 'activate', $r->p('k'));
-        if ($tok === null) {
+        $db = $this->app->db();
+        $activated = $db->tx(function () use ($db, $uid, $r) {
+            if ($this->findUserToken($uid, 'activate', $r->p('k')) === null) {
+                return null;
+            }
+            $db->run("DELETE FROM user_tokens WHERE user_id = ? AND purpose = 'activate'", [$uid]);
+            return $db->run("UPDATE users SET status = 'active', inactive_reason = 0
+                WHERE id = ? AND status = 'inactive' AND inactive_reason IN (1, 2, 4)", [$uid])->rowCount();
+        });
+        if ($activated === null) {
             return $this->render($r, 'message.html.twig', ['title' => 'Activation', 'message' => 'This activation link is invalid or has expired. Use "Forgot password" to get a new link.', 'noindex' => true], 400);
         }
-        $db = $this->app->db();
-        // Never lifts an administrator's deactivation (inactive_reason 3).
-        $db->run("UPDATE users SET status = 'active', inactive_reason = 0 WHERE id = ? AND status = 'inactive' AND inactive_reason IN (1, 2, 4)", [$uid]);
-        $db->run("DELETE FROM user_tokens WHERE user_id = ? AND purpose = 'activate'", [$uid]);
         $user = $this->app->auth()->activeUser($uid);
         if ($user === null) {
             throw new HttpException(403, 'This account cannot be activated.');
+        }
+        if (!$activated) { // e.g. an administrator got there first; the link is not a way to log in
+            return $this->render($r, 'message.html.twig', ['title' => 'Activation', 'message' => 'Your account is already active. Please log in.', 'noindex' => true]);
         }
         $this->app->auth()->login($this->app->session, $user, true, $r, $this->app->ip);
         return $this->redirect('/account?msg=activated');
@@ -364,7 +383,10 @@ final class AccountController extends Controller
                 if ($this->app->rateLimiter()->hit('reset_user', (string) $u['id']) > 0) {
                     continue;
                 }
-                $token = $this->createUserToken((int) $u['id'], 'reset', self::RESET_TTL);
+                $token = $this->createUserToken((int) $u['id'], 'reset', self::RESET_TTL, $u);
+                if ($token === null) {
+                    continue;
+                }
                 $link = $this->app->baseUrl() . '/reset-password?u=' . $u['id'] . '&token=' . $token;
                 $this->sendMail((string) $u['email'], 'CosmoCoffee password reset',
                     "Hello {$u['username']},\n\nSomeone (hopefully you) asked to reset the password for your CosmoCoffee account.\n"
@@ -394,21 +416,29 @@ final class AccountController extends Controller
             return $this->anonForm($r, 'account/reset.html.twig', ['u' => $uid, 'token' => '', 'valid' => false], 400);
         }
         $pw = $r->p('password');
-        $error = strlen($pw) < self::MIN_PASSWORD ? 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.'
-            : ($pw !== $r->p('password_confirm') ? 'The passwords do not match.' : '');
+        $error = self::passwordError($pw, $r->p('password_confirm'));
         if ($error !== '') {
             return $this->anonForm($r, 'account/reset.html.twig', ['u' => $uid, 'token' => $token, 'valid' => true, 'error' => $error]);
         }
         $db = $this->app->db();
-        $db->tx(function () use ($db, $uid, $pw) {
+        $hash = $this->app->hasher->hash($pw);
+        $changed = $db->tx(function () use ($db, $uid, $hash, $token) {
+            // A concurrent reset or credential change may have revoked the link while we hashed.
+            if ($this->findUserToken($uid, 'reset', $token) === null) {
+                return false;
+            }
             // Following the emailed link proves the address, so it also activates accounts awaiting email activation.
             $db->run("UPDATE users SET password_hash = ?,
                         status = CASE WHEN status = 'inactive' AND inactive_reason IN (1, 2, 4) THEN 'active' ELSE status END,
                         inactive_reason = CASE WHEN status = 'inactive' AND inactive_reason IN (1, 2, 4) THEN 0 ELSE inactive_reason END
-                      WHERE id = ?", [$this->app->hasher->hash($pw), $uid]);
+                      WHERE id = ?", [$hash, $uid]);
             $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$uid]);
             $db->run('DELETE FROM login_tokens WHERE user_id = ?', [$uid]);
+            return true;
         });
+        if (!$changed) {
+            return $this->anonForm($r, 'account/reset.html.twig', ['u' => $uid, 'token' => '', 'valid' => false], 400);
+        }
         $user = $this->app->auth()->activeUser($uid);
         if ($user === null) {
             return $this->render($r, 'message.html.twig', ['title' => 'Password reset', 'noindex' => true,
@@ -490,6 +520,20 @@ final class AccountController extends Controller
         return $this->redirect('/account?msg=saved');
     }
 
+    private static function passwordError(string $password, string $confirmation): string
+    {
+        if (mb_strlen($password) < self::MIN_PASSWORD) {
+            return 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
+        }
+        if (strlen($password) > 72) { // bcrypt ignores the rest
+            return 'Please choose a shorter password: at most 72 characters, or fewer with accented or other non-English characters.';
+        }
+        if (str_contains($password, "\0")) { // rejected by password_hash()
+            return 'Your password contains an invalid character.';
+        }
+        return $password === $confirmation ? '' : 'The passwords do not match.';
+    }
+
     public function changePassword(Request $r): Response
     {
         $user = $this->requireUser($r);
@@ -499,16 +543,21 @@ final class AccountController extends Controller
             $errors[] = 'Your current password is not correct.';
         }
         $pw = $r->p('password');
-        if (strlen($pw) < self::MIN_PASSWORD) {
-            $errors[] = 'Please choose a password of at least ' . self::MIN_PASSWORD . ' characters.';
-        } elseif ($pw !== $r->p('password_confirm')) {
-            $errors[] = 'The new passwords do not match.';
+        if (($error = self::passwordError($pw, $r->p('password_confirm'))) !== '') {
+            $errors[] = $error;
         }
         if ($errors) {
             return $this->profilePage($r, $user, $errors, [], 400);
         }
-        $this->app->db()->run('UPDATE users SET password_hash = ? WHERE id = ?', [$this->app->hasher->hash($pw), $user['id']]);
-        $this->app->tokens()->revokeAll((int) $user['id'], (int) $this->app->session->token['id']);
+        $db = $this->app->db();
+        $hash = $this->app->hasher->hash($pw);
+        $db->tx(function () use ($db, $user, $hash) {
+            if (!$db->run('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?', [$hash, $user['id'], $user['password_hash']])->rowCount()) {
+                throw new HttpException(409, 'Password changed. Please log in again.');
+            }
+            $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$user['id']]);
+            $this->app->tokens()->revokeAll((int) $user['id'], (int) $this->app->session->token['id']);
+        });
         return $this->redirect('/account?msg=pwchanged');
     }
 
@@ -529,7 +578,14 @@ final class AccountController extends Controller
         if ($errors) {
             return $this->profilePage($r, $user, $errors, [], 400);
         }
-        $this->app->db()->run('UPDATE users SET email = ?, email_clean = ? WHERE id = ?', [$email, mb_strtolower($email), $user['id']]);
+        $db = $this->app->db();
+        $db->tx(function () use ($db, $email, $user) {
+            if (!$db->run('UPDATE users SET email = ?, email_clean = ? WHERE id = ? AND password_hash = ?',
+                [$email, mb_strtolower($email), $user['id'], $user['password_hash']])->rowCount()) {
+                throw new HttpException(409, 'Password changed. Please log in again.');
+            }
+            $db->run('DELETE FROM user_tokens WHERE user_id = ?', [$user['id']]);
+        });
         return $this->redirect('/account?msg=saved');
     }
 
@@ -601,14 +657,22 @@ final class AccountController extends Controller
         return hash_equals($expected, $m[2]) && $age >= self::MIN_FORM_SECONDS && $age < 86400;
     }
 
-    private function createUserToken(int $userId, string $purpose, int $ttl): string
+    private function createUserToken(int $userId, string $purpose, int $ttl, ?array $recipient = null): ?string
     {
-        $token = LoginTokens::b64(random_bytes(24));
-        $now = $this->app->clock->now();
-        $this->app->db()->run('DELETE FROM user_tokens WHERE user_id = ? AND purpose = ?', [$userId, $purpose]);
-        $this->app->db()->run('INSERT INTO user_tokens (user_id, purpose, token_hash, created, expires) VALUES (?,?,?,?,?)',
-            [$userId, $purpose, hash('sha256', $token), $now, $now + $ttl]);
-        return $token;
+        $db = $this->app->db();
+        return $db->tx(function () use ($db, $userId, $purpose, $ttl, $recipient) {
+            // Do not issue a reset link for a stale account snapshot.
+            if ($recipient !== null && !$db->value("SELECT 1 FROM users WHERE id = ? AND email = ? AND password_hash = ? AND status <> 'banned'",
+                [$userId, $recipient['email'], $recipient['password_hash']])) {
+                return null;
+            }
+            $token = LoginTokens::b64(random_bytes(24));
+            $now = $this->app->clock->now();
+            $db->run('DELETE FROM user_tokens WHERE user_id = ? AND purpose = ?', [$userId, $purpose]);
+            $db->run('INSERT INTO user_tokens (user_id, purpose, token_hash, created, expires) VALUES (?,?,?,?,?)',
+                [$userId, $purpose, hash('sha256', $token), $now, $now + $ttl]);
+            return $token;
+        });
     }
 
     private function findUserToken(int $userId, string $purpose, string $token): ?array

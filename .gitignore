@@ -6,6 +6,7 @@
 *.rar
 *.pem
 SQL.txt
+NEW_SITE_PLAN.md
 Pair_*
 
 # Runtime data copied from the old site / production: arxiv.db and files/ (see NEW_SITE_PLAN.md §12)
